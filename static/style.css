@@ -395,6 +395,9 @@ textarea {
 .event .tentative {
   color: var(--warning);
 }
+.event .event-notes strong {
+  display: inline;
+}
 .event .event-notes {
   margin-top: 5px;
   font-size: 13px;
