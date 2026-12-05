@@ -3392,3 +3392,8 @@ body.file-drag::after {
 .checkbox-label input {
   width: auto;
 }
+.city-hint {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}

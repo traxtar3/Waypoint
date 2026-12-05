@@ -733,8 +733,26 @@ function cityInAddress(address) {
   return hits.length === 1 ? String(hits[0].id) : "";
 }
 function suggestedCityField(name, value = "") {
-  return `<div class="suggested-city"><span id="city-suggestion"></span><details id="city-fallback"><summary>Change city</summary>${cityField(name, "City", value)}</details></div>`;
+  return `<div class="suggested-city"><p class="city-hint" id="city-suggestion"></p><div id="city-fallback" hidden>${cityField(name, "City", value)}</div></div>`;
 }
+// Short zone name for a date, such as "HST" or "EST" (falls back to the zone id).
+function zoneAbbr(zone, date) {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        timeZoneName: "short",
+      })
+        .formatToParts(new Date((date || active?.start_date) + "T12:00:00Z"))
+        .find((x) => x.type === "timeZoneName")?.value || zone
+    );
+  } catch {
+    return zone;
+  }
+}
+// The item's city only sets its time zone, so it shows as a quiet hint under
+// the address ("Time zone: Honolulu (HST) · change") and becomes a question
+// only when it can't be worked out.
 function bindSuggestedCity(name, dateField, timeField, excludeStay) {
   const form = $("#form"),
     select = form.elements[name],
@@ -743,15 +761,32 @@ function bindSuggestedCity(name, dateField, timeField, excludeStay) {
   if (!select) return;
   const cities = active.destinations || [];
   const original = select.value;
-  let override = false;
+  let override = false,
+    picking = false;
   const show = () => {
     const c = cities.find((x) => String(x.id) === select.value);
-    status.innerHTML = c
-      ? `In <strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.zone)})</span>`
-      : '<span class="muted">Which city is this in? It sets the time zone.</span>';
-    fallback.hidden = !cities.length || (!!c && cities.length === 1);
-    fallback.querySelector("summary").textContent = c ? "Change city" : "City";
-    if (!c) fallback.open = true;
+    if (!cities.length) {
+      status.textContent = "";
+      fallback.hidden = true;
+      return;
+    }
+    if (c && !picking) {
+      const city = c.name.split(",")[0];
+      status.innerHTML = `Time zone: ${esc(city)} (${esc(zoneAbbr(c.zone, form.elements[dateField]?.value))})${cities.length > 1 ? ' · <button type="button" class="link-button" id="city-change">change</button>' : ""}`;
+      fallback.hidden = true;
+      const change = $("#city-change");
+      if (change)
+        change.onclick = () => {
+          picking = true;
+          show();
+          select.focus();
+        };
+    } else {
+      status.textContent = c
+        ? "Time zone:"
+        : "Which city is this in? It sets the time zone.";
+      fallback.hidden = false;
+    }
   };
   function update() {
     if (!override) {
@@ -769,6 +804,7 @@ function bindSuggestedCity(name, dateField, timeField, excludeStay) {
   }
   select.addEventListener("change", () => {
     override = true;
+    picking = false;
     show();
   });
   [
@@ -1909,6 +1945,11 @@ function bindSimplePreview(makePayload) {
     clearTimeout(timer);
     const el = $("#schedule-preview");
     if (!el) return;
+    el.classList.remove("conflict");
+    if (!$("#form").elements.title?.value.trim()) {
+      el.textContent = "";
+      return;
+    }
     el.textContent = "Checking schedule…";
     timer = setTimeout(async () => {
       try {
@@ -2127,8 +2168,12 @@ function detailedEventModal(e = {}) {
             ?.classList.toggle("changed-field", changed.includes(el.name)),
         );
     }
-    preview.textContent = "Checking dates and time zones…";
     preview.classList.remove("conflict");
+    if (!String(v.title || "").trim()) {
+      preview.textContent = "";
+      return;
+    }
+    preview.textContent = "Checking dates and time zones…";
     timer = setTimeout(async () => {
       try {
         const r = await api(`/api/trips/${tid}/events-preview`, v);

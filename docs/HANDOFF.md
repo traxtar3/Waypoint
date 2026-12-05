@@ -47,7 +47,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Image reading (vision) | Working for PNG/JPEG/WEBP and for scanned PDFs whose pages are JPEG or plain RGB/gray images (up to 10 pages); other PDF image encodings would need an imaging library (Pillow) |
 | Live flight lookup and status | Not implemented (the "Find flight" button reports it isn't configured) |
 | Address and place search | Working: suggestions as you type in Address / location fields, nearby results first; typed text always accepted. Needs internet; quietly shows nothing if the service is unreachable. |
-| City and time zone for new items | Working: inferred from the itinerary (hotel stay covering the time, else last arrival, else next departure; local rides ignored) or from a trip city named in the address; shown as "In City (zone)" with Change city. The document reader uses the same rule when a document gives no city. |
+| City and time zone for new items | Working: inferred from the itinerary (hotel stay covering the time, else last arrival, else next departure; local rides ignored) or from a trip city named in the address; shown as a quiet hint under the address ("Time zone: Honolulu (HST) · change"); the city list appears only on "change" or when the city can't be worked out. The document reader uses the same rule when a document gives no city. |
 | Cloudflare Access sign-in | Not implemented |
 
 ### Retention rules
