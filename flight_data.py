@@ -358,7 +358,7 @@ def add(db, trip, flight, confirmation_number, types):
             "origin_id": origin["id"],
             "destination_id": destination["id"],
             "location": flight.get("departure_name", ""),
-            "status": "Confirmed" if confirmation_number else "Tentative",
+            "status": "Confirmed",
             "confirmation_number": confirmation_number or "",
             **{
                 k: flight.get(k, "")

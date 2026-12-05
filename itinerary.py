@@ -254,7 +254,7 @@ def normalize_event(db, trip, p, types):
     # A Note marks a moment ("Change clothes"): it has no duration.
     if kind == "Note":
         end, end_day = start, day
-    status = p.get("status", "Tentative")
+    status = p.get("status", "Confirmed")
     if (
         not title
         or kind not in types

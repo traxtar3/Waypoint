@@ -1938,7 +1938,7 @@ function noteModal(e) {
       suggestedCityField("origin_id", e.origin_id || sole) +
       `<label class="checkbox-label"><input type="checkbox" name="needs_file" value="1" ${e.needs_file ? "checked" : ""}> Placeholder for a file (for example a facility map)</label>` +
       field("notes", "Details", "textarea", e.notes) +
-      `<input type="hidden" name="status" value="${esc(e.status || "Tentative")}">` +
+      `<input type="hidden" name="status" value="${esc(e.status || "Confirmed")}">` +
       '<p class="muted">A note marks a moment on the agenda and takes no time.</p><p id="schedule-preview" role="status"></p>',
     async (data) => saveEvent(makePayload(data), before),
   );
@@ -2024,7 +2024,7 @@ function simpleEventModal(e) {
             e.confirmation_number,
           )
         : "") +
-      `<input type="hidden" name="status" value="${esc(e.status || "Tentative")}">` +
+      `<input type="hidden" name="status" value="${esc(e.status || "Confirmed")}">` +
       field("notes", "Notes", "textarea", e.notes) +
       "<details><summary>Advanced time settings</summary>" +
       zoneField(
@@ -2210,7 +2210,7 @@ function detailedEventModal(e = {}) {
         "text",
         e.confirmation_number,
       ) +
-      `<input type="hidden" name="status" value="${esc(e.status || "Tentative")}">` +
+      `<input type="hidden" name="status" value="${esc(e.status || "Confirmed")}">` +
       field("notes", "Notes", "textarea", e.notes) +
       '<p id="schedule-preview" role="status"></p>',
     async (data) => {
