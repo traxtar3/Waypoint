@@ -2878,34 +2878,55 @@ function documentsPanel(t) {
       !d.deleted_at && d.purpose !== "engagement" && d.status !== "Rejected",
   );
   const edit = t.can_edit !== false;
-  const agendaLine = (d) => {
-    const a = d.agenda;
-    if (!a) return "";
-    const parts = [];
-    if (a.added.length)
-      parts.push(
-        `<p>Added ${a.added.length} agenda item${a.added.length === 1 ? "" : "s"}: ${a.added.map((x) => esc(x.title)).join(", ")}${edit ? ` <button class="link-button" data-undo-doc="${d.id}">Undo</button>` : ""}</p>`,
-      );
-    const missed = a.not_added.filter(
-      (x) => x.reason !== "Already on the agenda",
-    );
-    if (missed.length)
-      parts.push(
-        `<details><summary>Not added (${missed.length})</summary><ul>${missed.map((x) => `<li><strong>${esc(x.title)}</strong>: ${esc(x.reason)}${edit && x.row.day && !x.row.outside_trip ? ` <button class="link-button" data-add-missed="${d.id}:${a.not_added.indexOf(x)}">Add by hand</button>` : ""}</li>`).join("")}</ul></details>`,
-      );
-    if (a.mentioned.length)
-      parts.push(
-        `<details><summary>Mentioned without a date (${a.mentioned.length})</summary><ul>${a.mentioned.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`,
-      );
-    if (a.not_added.length && a.not_added.every((x) => x.row.outside_trip))
-      parts.push(
-        '<p class="muted">The dates in this document fall outside this trip. It may belong to another trip.</p>',
-      );
-    return parts.join("");
+  // Compact card: title and type, one status line, everything else under Details.
+  const card = (d) => {
+    const a = d.status === "Approved" ? d.agenda : null,
+      added = a?.added || [],
+      missed = (a?.not_added || []).filter(
+        (x) => x.reason !== "Already on the agenda",
+      ),
+      mentioned = a?.mentioned || [],
+      elsewhere =
+        a?.not_added.length && a.not_added.every((x) => x.row.outside_trip);
+    const badge =
+      d.status === "Processing"
+        ? '<span class="status">Reading…</span>'
+        : d.status === "Failed"
+          ? '<span class="status danger-text">Couldn\'t read</span>'
+          : `<span class="status">${esc(d.category)}</span>`;
+    const meta = [
+      d.title && d.title !== d.filename ? esc(d.filename) : "",
+      added.length
+        ? `${added.length} added to agenda${edit ? ` <button class="link-button" data-undo-doc="${d.id}">Undo</button>` : ""}`
+        : "",
+      missed.length ? `${missed.length} not added` : "",
+    ].filter(Boolean);
+    const list = (title, items) =>
+      items.length ? `<h4>${title}</h4><ul>${items.join("")}</ul>` : "";
+    const details = [
+      d.summary ? `<p>${esc(d.summary)}</p>` : "",
+      list(
+        "Added to the agenda",
+        added.map((x) => `<li>${esc(x.title)}</li>`),
+      ),
+      list(
+        "Not added",
+        missed.map(
+          (x) =>
+            `<li>${esc(x.title)}: <span class="muted">${esc(x.reason)}</span>${edit && x.row.day && !x.row.outside_trip ? ` <button class="link-button" data-add-missed="${d.id}:${a.not_added.indexOf(x)}">Add by hand</button>` : ""}</li>`,
+        ),
+      ),
+      list(
+        "Mentioned without a date",
+        mentioned.map((x) => `<li>${esc(x)}</li>`),
+      ),
+      edit
+        ? `<div class="document-actions">${d.status !== "Processing" ? `<button class="link-button" data-rescan-doc="${d.id}">Read again</button>` : ""}<button class="link-button danger-text" data-remove-doc="${d.id}">Remove</button></div>`
+        : "",
+    ].join("");
+    return `<article class="document-card"><div class="document-card-head"><button class="document-title" data-open-original="${d.id}" title="Open ${esc(d.filename)}">${esc(d.title || d.filename)}</button>${badge}</div>${meta.length ? `<p class="document-meta">${meta.join(" · ")}</p>` : ""}${d.status === "Failed" ? `<p class="error">${esc(d.error)}</p>` : ""}${elsewhere ? '<p class="document-meta">The dates fall outside this trip. It may belong to another trip.</p>' : ""}${details ? `<details><summary>Details</summary>${details}</details>` : ""}</article>`;
   };
-  const card = (d) =>
-    `<article class="reservation-card document-card"><div class="reservation-card-head"><h3>${esc(d.title || d.filename)}</h3>${d.status === "Processing" ? '<span class="status">Reading…</span>' : d.status === "Failed" ? '<span class="status danger-text">Couldn\'t read</span>' : `<span class="status">${esc(d.category)}</span>`}</div>${d.title !== d.filename ? `<p class="muted">${esc(d.filename)}</p>` : ""}${d.status === "Failed" ? `<p class="error">${esc(d.error)}</p>` : ""}${d.summary ? `<p class="document-summary">${esc(d.summary)}</p>` : ""}${d.status === "Approved" ? agendaLine(d) : ""}<div class="view-actions"><button data-open-original="${d.id}">Open</button>${edit && d.status !== "Processing" ? `<button data-rescan-doc="${d.id}">Read again</button>` : ""}${edit ? `<button class="danger" data-remove-doc="${d.id}">Remove</button>` : ""}</div></article>`;
-  return `<div class="section-head"><h3>Trip documents</h3>${edit ? '<button class="primary" id="upload-doc">+ Add document</button>' : ""}</div>${edit ? '<div class="upload-drop document-drop" id="document-drop"><strong>Drop files anywhere on this trip</strong><span class="muted">or click to choose files or paste text</span></div><p class="muted" id="document-upload-status" role="status"></p>' : ""}${docs.length ? docs.map(card).join("") : '<p class="muted">No documents yet.</p>'}<p class="muted" id="pdf-status"></p>`;
+  return `<div class="section-head"><h3>Trip documents</h3>${edit ? '<button class="primary" id="upload-doc">+ Add document</button>' : ""}</div>${edit ? '<div class="document-drop" id="document-drop">Drop files anywhere on this trip, or click to add</div><p class="muted" id="document-upload-status" role="status"></p>' : ""}${docs.length ? docs.map(card).join("") : '<p class="muted">No documents yet.</p>'}<p class="muted" id="pdf-status"></p>`;
 }
 let docPoll = null;
 function watchProcessing(t) {
