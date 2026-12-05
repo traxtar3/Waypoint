@@ -10,7 +10,8 @@ Verification at this checkpoint (roadmap step 2): 46 automated Python tests pass
 
 | Topic | Decision |
 |---|---|
-| Identity | Cloudflare Access; the user's email is their identity. The start-page account chooser is a development stand-in until this is wired in. |
+| Identity | Cloudflare Access; the user's email is their identity. **Deferred to the host server:** the start-page account chooser stays as-is for development. See "Moving to the host server" below. |
+| Hosting | The whole system will move to a friend's server with more GPUs and local models. That server's admin will set up Cloudflare Access. |
 | Sharing | Trip owner plus individual Editor or Read only grants. Delegation and coordinator roles: **dropped**. |
 | Administrators | See and manage everything, including all trip details (implemented in step 2). |
 | AI | Local Ollama on the user's hardware for simple tasks (reading and classifying documents). An admin-console model/agent chooser is planned. |
@@ -63,19 +64,35 @@ Still to remove:
 
 1. The trip assistant (`demo_reference.py`) and agenda import (`fixture_agenda.py`) only work with hash-matched sample files. Replace in step 4.
 2. The app makes no external requests. Live data is step 5.
-3. Seeded fictional accounts (`*@example.invalid`, `*@demo.now`), the sample "Community arts conference" trip, and the development account chooser. Replace with first-run setup and Cloudflare identity in step 3.
+3. Seeded fictional accounts (`*@example.invalid`, `*@demo.now`), the sample "Community arts conference" trip, and the development account chooser. Kept for development; replace during the move to the host server.
 4. "Talking point" and "Read-ahead" proposal types and document category: revisit what preparation suggestions should be for a friends' trip in step 4.
 
 ## Roadmap (agreed order)
 
 1. **Docs and readability** (done): docs rewritten, and code reformatted with black and prettier with no behavior change (the Python and JavaScript ASTs were verified identical).
 2. **Remove the leftover restrictions and give admins full access** (done; see above for what remains and where it moves).
-3. **Cloudflare Access identity:** verify the `Cf-Access-Jwt-Assertion` JWT against the team's keys and audience, map the email to a user, and retire the account chooser. Needs the team domain and application AUD from the user.
+3. **Cloudflare Access identity:** deferred to the host server move (see below).
 4. **AI upgrade:** a real trip assistant over the agenda and documents, AI-drafted agenda items from any document (reviewed before saving), vision/OCR for images, and later an admin model chooser.
 5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
 6. **Rename and polish.**
 
 Other open requirements to discuss: partial-trip sharing, traveler-specific confirmation numbers, consolidating change history, remaining calendar and trip-book improvements, and production hosting (storage and backups).
+
+## Moving to the host server
+
+These notes are for whoever sets Waypoint up on the friend's server (person or agent).
+
+- **What to copy:** the git repository, plus `reference-data/` (GeoNames city files) and, if the group wants to keep existing records, `instance/access-demo.db`. Databases, uploads and keys are deliberately not in git.
+- **Runtime:** Python 3.10+, standard library only; `pypdf` is optional for PDF text (`pip install --target .deps -r requirements.txt`). Start with `python3 app.py`. Port via `WAYPOINT_PORT`.
+- **Local AI:** the app calls Ollama's `/api/chat` at `http://127.0.0.1:11434` (currently hardcoded in `intake.py`) with the model in `WAYPOINT_MODEL` (default `qwen3:8b`). Point it at whatever models the host runs.
+- **Network:** the server binds to `127.0.0.1` only, so put Cloudflare Tunnel (`cloudflared`) on the same machine in front of it, with a Cloudflare Access application protecting the hostname.
+- **Identity work still to do (code):**
+  1. On each request, verify the `Cf-Access-Jwt-Assertion` header as a JWT (RS256) against the team's public keys at `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, checking the application's AUD tag and expiry. Do not trust the `Cf-Access-Authenticated-User-Email` header on its own.
+  2. Use the token's `email` claim as the user, replacing the cookie session in `access_demo.current()`. Decide whether unknown emails are auto-created as members or rejected.
+  3. Bootstrap administrators, for example from a `WAYPOINT_ADMIN_EMAILS` setting, and remove the seeded sample accounts and sample trip from first-run setup.
+  4. Hide or remove the account chooser and `/api/demo-session` when Cloudflare identity is enabled; keep the chooser available for local development.
+  5. Verifying RS256 needs a crypto library (for example `PyJWT[crypto]`); this would be the app's first required dependency.
+- **Ownership data:** trip owners and sharing are keyed by email in `demo_trip_owners` and `demo_trip_grants`, so accounts carry over as long as people sign in with the same email.
 
 ## Architecture reference
 
