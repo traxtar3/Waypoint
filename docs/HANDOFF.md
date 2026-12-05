@@ -4,7 +4,7 @@
 
 Waypoint is a trip planner for the user and their friends, running behind the group's Cloudflare Access portal. Earlier development wrongly assumed official or military travel, and that assumption added restrictions that are now being removed. Nothing in this project handles controlled or classified information.
 
-Verification at this checkpoint (roadmap steps 4b and 4c): 54 automated Python tests pass (AI features are tested against a fake model server; the sample-only tests were removed with the sample-only code) and the JavaScript syntax check passes. Run live against local Ollama (`qwen3.5:9b`): agenda drafting from a pasted itinerary (7 of 7 items: overnight flight, two hotels, meals and tours, about 30 seconds) and from a real airline receipt PDF (4 of 4 flights); trip-assistant answers with correct sources, including declining a question the trip details don't answer (about 1–3 seconds each). The review and assistant screens were checked in the browser. Earlier: document summaries and preparation suggestions run live; the user validated the trip-book PDF preview and Word export.
+Verification at this checkpoint (document redesign, image reading, delegation): 51 automated Python tests pass (AI features against a fake model server) and the JavaScript syntax check passes. Live on local Ollama (`qwen3.5:9b`, which also has vision), with a throwaway database: a pasted itinerary added 7 of 7 items (about 33 s); the user's airline receipt added 4 of 4 flights on the trip it belongs to (about 25 s); a screenshot was read by the vision model (about 17 s); background notes attached to a meeting produced a useful preparation brief with document facts and labeled general background (about 16 s). In the browser: the drop area highlights while dragging; the document cards and the Account settings delegation section render. Not verified in the browser: an actual drag-and-drop upload and the act-as switch (both covered by automated tests). Earlier: trip-book PDF and Word export validated by the user.
 
 ### Decisions
 
@@ -12,7 +12,9 @@ Verification at this checkpoint (roadmap steps 4b and 4c): 54 automated Python t
 |---|---|
 | Identity | Cloudflare Access; the user's email is their identity. **Deferred to the host server:** the start-page account chooser stays as-is for development. See "Moving to the host server" below. |
 | Hosting | The whole system will move to a friend's server with more GPUs and local models. That server's admin will set up Cloudflare Access. |
-| Sharing | Trip owner plus individual Editor or Read only grants. Delegation and coordinator roles: **dropped**. |
+| Sharing | Trip owner plus individual Editor or Read only grants. Coordinator roles: dropped. |
+| Delegation | **Requested 2026-12-04** ("give my secretary access to do everything on my behalf but not my email login"). Chosen design: act-as switch. Delegates sign in as themselves, switch to "acting for" the person, get everything except admin powers; changes are recorded as delegate-for-person and count as new for the person; revoking takes effect immediately. |
+| Documents | **Decided 2026-12-04:** no review step. Dropped documents are read automatically; agenda items that check out are added (Tentative, or Confirmed with a confirmation number); the rest are listed with the reason; one-click undo. Documents also serve as context for the assistant (for example background on a person you're meeting). Preparation suggestions (talking points, read-aheads) were retired in favor of asking the assistant. |
 | Administrators | See and manage everything, including all trip details (implemented in step 2). |
 | AI | Local models on the user's or host's hardware. Admins choose the model service and a model per task, or Auto (implemented in step 4a). The host server has a model-routing agent; its exact interface is still unknown. |
 | External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. Providers still to be chosen. |
@@ -30,16 +32,17 @@ Verification at this checkpoint (roadmap steps 4b and 4c): 54 automated Python t
 | Hotel stays with linked check-in/out markers | Working |
 | City autocomplete (offline GeoNames catalog) | Working |
 | Sharing (Editor / Read only), per-user change acknowledgment | Working |
+| Delegation (act-as) | Working: Account settings → add/remove delegates; "Act for …" and "Back to my own account"; header shows who is acting for whom |
 | User admin: add, deactivate, remove, promote/demote, last-admin protection | Working |
 | Account-removal cleanup and retention (below) | Working |
-| Document upload, extraction, AI classification and review | Working (needs a reachable model service) |
+| Documents: drop in, background reading, auto-added agenda items, undo, "Add by hand" for the rest, "Read again" | Working (needs a reachable model service); processed one at a time in a background thread, the page refreshes while documents are being read; unfinished documents are requeued on restart |
 | AI settings (admin) | Working: Ollama or OpenAI-compatible service, address, optional API key, default model, per-task model (specific or Auto), router name for Auto, timeout, connection check |
 | Trip book: PDF preview/print and Word export | Working for any trip the user can open |
 | Dashboard calendar | Working; shows trips the user owns or travels on (attendee), excluding deleted and cancelled |
 | Administrators | Full access to every trip (view, edit, share, delete, restore, permanently delete), including ownerless archives; "All trips" scope on the dashboard |
-| Trip assistant | Working (needs a reachable model service): answers from the trip's agenda, hotel stays, travelers and saved (approved) documents, with links to the items used; keeps the last 4 exchanges as context; read only. Long documents are searched by keyword overlap and the best passages are sent (about 14,000 characters). |
-| Agenda drafting from documents | Working (needs a reachable model service): any document with text or pasted text → draft of flights, stays and activities → checked against trip dates, cities/time zones and existing items → only selected items are added. Drafts are stored per document ("Draft again" re-runs the model). Long documents are read in 8,000-character parts, up to 48,000 characters. Missing hotel times default to 15:00/11:00 and missing end times to one hour, with a visible warning. Cities resolve to trip destinations or the city catalog, using state/country when given; an unqualified name picks the most populous match (for example Melbourne, Australia) and the review shows which. |
-| Image reading (OCR/vision) | Not implemented |
+| Trip assistant | Working (needs a reachable model service): questions about the trip are answered only from its agenda, hotel stays, travelers and documents; preparation requests get a brief that uses the related documents first (favoring files attached to the agenda item asked about) plus general knowledge in a labeled section; links to the items used; keeps the last 4 exchanges; read only. Long documents are searched by keyword overlap (about 20,000 characters sent). |
+| Agenda items from documents | Working (needs a reachable model service): see Documents above. Long documents are read in 8,000-character parts, up to 48,000 characters. Missing hotel times default to 15:00/11:00 and missing end times to one hour. Cities resolve to trip destinations or the city catalog using state/country when given; an unqualified name picks the most populous match. |
+| Image reading (vision) | Working for PNG/JPEG/WEBP and for scanned PDFs whose pages are JPEG or plain RGB/gray images (up to 10 pages); other PDF image encodings would need an imaging library (Pillow) |
 | Live flight lookup and status | Not implemented (the "Find flight" button reports it isn't configured) |
 | Address and place search | Not implemented; manual entry only |
 | Cloudflare Access sign-in | Not implemented |
@@ -67,7 +70,6 @@ Still to remove:
 
 1. The app makes no external requests. Live data is step 5.
 2. Seeded fictional accounts (`*@example.invalid`, `*@demo.now`), the sample "Community arts conference" trip, and the development account chooser. Kept for development; replace during the move to the host server.
-3. "Talking point" and "Read-ahead" proposal types and document category: revisit what preparation suggestions should be for a friends' trip in step 4.
 
 ## Roadmap (agreed order)
 
@@ -78,7 +80,8 @@ Still to remove:
    - 4a. **Model settings** (done): `ai.py` and the admin AI settings screen.
    - 4b. **Trip assistant** (done): `assistant.py`.
    - 4c. **Agenda drafting** (done): `agenda_draft.py`.
-   - 4d. Reading images (screenshots and photos of confirmations) with a vision model.
+   - 4d. **Image reading** (done): vision model for images and scanned PDFs (`intake.transcribe`).
+   - Then (2026-12-04): documents redesigned to work without review (`doc_reader.py`, `doc_worker.py`); `agenda_draft.py` and preparation suggestions retired; delegation added.
    - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
 5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
 6. **Rename and polish.**
@@ -106,14 +109,14 @@ These notes are for whoever sets Waypoint up on the friend's server (person or a
 - **Server:** Python standard-library `ThreadingHTTPServer` (`app.py`), listening on 127.0.0.1 only. One SQLite file. Migrations are additive and run at startup (`init()`). There is no build step.
 - **Auth today:** `access_demo.py` keeps sessions in memory (restarting logs everyone out). The cookie is `waypoint_demo_session` (HttpOnly, SameSite=Strict). Write endpoints accept only JSON bodies.
 - **Frontend:** a single-page app in `static/app.js` that renders by assigning `innerHTML` built from template strings (escaped with `esc()`). Uses the browser History API for back/forward.
-- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `preparation_proposals`, `settings`. Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`. AI drafts: `agenda_drafts` (one stored draft per document).
+- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `settings`, `document_agenda` (what each document added or couldn't add). Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`, `account_delegates`. Unused but kept for old databases: `preparation_proposals`.
 - **Time handling:** events store local date and time plus an IANA zone per endpoint. UTC instants are derived, never guessed: non-existent DST times are rejected and repeated hours require choosing an occurrence.
 
 ### API routes
 
 GET: `/api/health`, `/api/zones`, `/api/session`, `/api/trips`, `/api/trips/{id}`, `/api/personal-calendar`, `/api/trips/{id}/personal-book[.docx]`, `/api/trips/{id}/documents/{doc}[/source|/view]`.
 
-POST: `/api/demo-session`, `/api/admin/users`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `travelers` (legacy), `assistant`, `documents/{doc}/{analyze|extract|review|suggest|proposals|remove|restore|agenda-draft|agenda-import}`, and `proposals/{id}/review`.
+POST: `/api/demo-session`, `/api/account/delegates`, `/api/account/act-as`, `/api/admin/users`, `/api/admin/ai`, `/api/admin/ai/models`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `travelers` (legacy), `assistant`, and `documents/{doc}/{remove|restore|rescan|undo-agenda}`.
 
 ## History (condensed)
 

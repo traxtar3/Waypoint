@@ -543,8 +543,8 @@ class AccessDemoTest(unittest.TestCase):
             with app.connect() as db:
                 user = access.account(db, "alex@example.invalid")
                 reviewed = db.execute(
-                    "SELECT MAX(id) FROM changes WHERE trip_id=1"
-                ).fetchone()[0]
+                    "INSERT INTO changes(trip_id,detail) VALUES(1,'Earlier update')"
+                ).lastrowid
                 newer = db.execute(
                     "INSERT INTO changes(trip_id,detail) VALUES(1,'New fictional update')"
                 ).lastrowid
@@ -833,6 +833,96 @@ class AccessDemoTest(unittest.TestCase):
                     ).fetchone()[0],
                     0,
                 )
+
+    def test_delegate_acts_for_principal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            app, "DB", Path(tmp) / "delegation.db"
+        ), patch.object(app, "ACCESS_DEMO", True):
+            app.init()
+            with app.connect() as db:
+                db.execute(
+                    "UPDATE demo_users SET role='admin' WHERE email='alex@example.invalid'"
+                )
+                db.commit()
+                alex, _ = access.login(db, "alex@example.invalid")
+                sec, _ = access.login(db, "park@demo.now")
+
+            def call(path, token, p=None):
+                result = []
+                body = json.dumps(p).encode() if p is not None else b""
+                h = SimpleNamespace(
+                    path=path,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Content-Length": str(len(body)),
+                        "Cookie": "waypoint_demo_session=" + token,
+                    },
+                    rfile=io.BytesIO(body),
+                    send=lambda code, data, *a, **k: result.append((code, data)),
+                )
+                (app.Handler.do_POST if p is not None else app.Handler.do_GET)(h)
+                return result[0]
+
+            # Without a delegation, acting for someone is refused.
+            act = {"email": "alex@example.invalid"}
+            self.assertEqual(call("/api/account/act-as", sec, act)[0], 400)
+            self.assertEqual(call("/api/trips/1", sec)[0], 404)
+            for bad in (
+                {"action": "add", "email": "alex@example.invalid"},
+                {"action": "add", "email": "nobody@x.invalid"},
+                {"action": "fly", "email": "park@demo.now"},
+            ):
+                self.assertEqual(call("/api/account/delegates", alex, bad)[0], 400)
+            code, data = call(
+                "/api/account/delegates",
+                alex,
+                {"action": "add", "email": "PARK@demo.now"},
+            )
+            self.assertEqual([d["email"] for d in data["delegates"]], ["park@demo.now"])
+            code, s = call("/api/session", sec)
+            self.assertEqual(
+                [u["email"] for u in s["can_act_for"]], ["alex@example.invalid"]
+            )
+            self.assertEqual(call("/api/account/act-as", sec, act)[0], 200)
+            code, s = call("/api/session", sec)
+            self.assertEqual(s["user"]["email"], "alex@example.invalid")
+            self.assertEqual(s["user"]["acting_by"]["email"], "park@demo.now")
+            self.assertEqual(
+                s["user"]["role"], "member"
+            )  # Admin powers stay with Alex.
+            self.assertEqual(call("/api/admin/ai", sec)[0], 403)
+            # The delegate works on Alex's trip as Alex.
+            code, t = call("/api/trips/1", sec)
+            self.assertEqual((code, t["access"]), (200, "owner"))
+            code, _ = call(
+                "/api/trips/1/edit",
+                sec,
+                {
+                    **{
+                        k: t[k]
+                        for k in ("title", "destination", "start_date", "end_date")
+                    },
+                    "description": "Updated by the secretary",
+                },
+            )
+            self.assertEqual(code, 200)
+            with app.connect() as db:
+                change = db.execute(
+                    "SELECT actor_email,actor_delegate FROM changes ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            self.assertEqual(tuple(change), ("alex@example.invalid", "park@demo.now"))
+            # Alex sees the secretary's change as new; the secretary doesn't.
+            self.assertGreater(call("/api/trips/1", alex)[1]["unread_changes"], 0)
+            self.assertEqual(call("/api/trips/1", sec)[1]["unread_changes"], 0)
+            # Revoking ends acting immediately.
+            call(
+                "/api/account/delegates",
+                alex,
+                {"action": "remove", "email": "park@demo.now"},
+            )
+            code, s = call("/api/session", sec)
+            self.assertEqual(s["user"]["email"], "park@demo.now")
+            self.assertEqual(call("/api/trips/1", sec)[0], 404)
 
 
 if __name__ == "__main__":

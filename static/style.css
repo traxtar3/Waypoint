@@ -3250,3 +3250,42 @@ body.light .event-status-toggle.cancelled {
 .error {
   color: #d9534f;
 }
+.document-drop {
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+#trip-documents.drag-active {
+  outline: 2px dashed var(--accent, #4a8fe7);
+  outline-offset: 4px;
+}
+.document-summary {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.document-card details {
+  font-size: 13px;
+  margin: 4px 0;
+}
+.document-card ul {
+  margin: 4px 0 4px 18px;
+  padding: 0;
+}
+.link-button {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: var(--accent, #4a8fe7);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.danger-text {
+  color: #d9534f;
+}
+#identity-label.acting {
+  color: #f0ad4e;
+}
+.delegation-settings h3 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}

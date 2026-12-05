@@ -11,7 +11,8 @@ from unittest.mock import patch
 import ai
 import app
 import access_demo as access
-import intake
+import doc_reader
+from intake import transcribe as intake_transcribe
 
 
 class FakeModelServer:
@@ -149,7 +150,14 @@ class AITest(unittest.TestCase):
         )
         self.assertEqual(models[2]["capabilities"], ["embedding"])
         self.assertEqual(ai.resolve(cfg, "documents"), "big-text:70b")
-        self.assertEqual(ai.plan(cfg), {task: "big-text:70b" for task in ai.TASKS})
+        self.assertEqual(
+            ai.plan(cfg),
+            {
+                "documents": "big-text:70b",
+                "images": "small-vision:3b",  # The only model with vision.
+                "assistant": "big-text:70b",
+            },
+        )
 
     def test_auto_reports_when_nothing_can_do_the_task(self):
         self.server.tags = [self.server.tags[2]]
@@ -162,9 +170,9 @@ class AITest(unittest.TestCase):
         self.assertEqual(
             ai.resolve(self.cfg(auto_model="router-auto"), "documents"), "router-auto"
         )
-        cfg = self.cfg(default_model="small-vision:3b", models={"suggestions": "auto"})
+        cfg = self.cfg(default_model="small-vision:3b", models={"assistant": "auto"})
         self.assertEqual(ai.resolve(cfg, "documents"), "small-vision:3b")
-        self.assertEqual(ai.resolve(cfg, "suggestions"), "big-text:70b")
+        self.assertEqual(ai.resolve(cfg, "assistant"), "big-text:70b")
         cfg = self.cfg(default_model="auto", models={"documents": "custom:1b"})
         self.assertEqual(ai.resolve(cfg, "documents"), "custom:1b")
 
@@ -192,8 +200,9 @@ class AITest(unittest.TestCase):
 
     def test_models_without_json_mode_still_work(self):
         self.server.reject_json_mode = True
-        title, category, summary, model = intake.draft("Booking", "", self.cfg())
-        self.assertEqual(title, "Hotel booking")
+        trip = {"start_date": "2027-01-17"}
+        result = doc_reader.analyze(self.cfg(), trip, [], "b.txt", "Booking", {"Other"})
+        self.assertEqual(result["title"], "Hotel booking")
         first, second = self.server.posts("/api/chat")[-2:]
         self.assertIn("format", first[2])
         self.assertNotIn("format", second[2])
@@ -228,22 +237,45 @@ class AITest(unittest.TestCase):
         with self.assertRaisesRegex(ai.AIError, "404"):
             ai._request(self.cfg(), "/missing")
 
-    def test_intake_uses_configured_service(self):
-        title, category, summary, model = intake.draft(
-            "Booking for two nights", "", self.cfg()
+    def test_document_reading_uses_configured_service(self):
+        trip = {"start_date": "2027-01-17"}
+        result = doc_reader.analyze(
+            self.cfg(), trip, ["Naha"], "b.txt", "Booking for two nights", {"Other"}
         )
         self.assertEqual(
-            (title, category, model), ("Hotel booking", "Reservation", "big-text:70b")
+            (result["title"], result["category"], result["model"]),
+            ("Hotel booking", "Reservation", "big-text:70b"),
         )
         sent = self.server.posts("/api/chat")[-1][2]["messages"]
         self.assertIn("friends", sent[0]["content"])
-        self.server.reply = {"title": "", "category": "Nope"}
-        with self.assertRaisesRegex(
-            ValueError, "big-text:70b returned an invalid draft"
-        ):
-            intake.draft("Booking", "", self.cfg())
+        self.server.reply = "not json at all"
+        with self.assertRaisesRegex(ValueError, "big-text:70b did not return"):
+            doc_reader.analyze(self.cfg(), trip, [], "b.txt", "Booking", {"Other"})
         with self.assertRaisesRegex(ValueError, "unavailable"):
-            intake.draft("Booking", "", self.cfg(url="http://127.0.0.1:9"))
+            doc_reader.analyze(
+                self.cfg(url="http://127.0.0.1:9"), trip, [], "b.txt", "x", {"Other"}
+            )
+
+    def test_images_are_sent_to_vision_models(self):
+        png = b"\x89PNG\r\n\x1a\nfake"
+        self.server.reply = "Gate 12, boarding 9:40"
+        text, model = intake_transcribe(self.cfg(), [png, png])
+        self.assertEqual(model, "small-vision:3b")
+        self.assertIn("[Page 2]", text)
+        body = self.server.posts("/api/chat")[-1][2]
+        self.assertEqual(body["model"], "small-vision:3b")
+        self.assertEqual(len(body["messages"][0]["images"]), 1)
+        self.assertNotIn("format", body)
+        # OpenAI-compatible servers get image parts.
+        cfg = self.cfg(api="openai", auto_model="router-auto")
+        intake_transcribe(cfg, [png])
+        content = self.server.posts("/v1/chat/completions")[-1][2]["messages"][0][
+            "content"
+        ]
+        self.assertEqual(content[1]["type"], "image_url")
+        self.assertTrue(
+            content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+        )
 
     def test_admin_settings_api(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
@@ -279,8 +311,7 @@ class AITest(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertNotIn("api_key", data["config"])
             self.assertEqual(
-                [t["key"] for t in data["tasks"]],
-                ["documents", "suggestions", "assistant", "agenda"],
+                [t["key"] for t in data["tasks"]], ["documents", "images", "assistant"]
             )
 
             settings = {
@@ -289,7 +320,7 @@ class AITest(unittest.TestCase):
                 "api_key": "top-secret",
                 "auto_model": "",
                 "default_model": "auto",
-                "models": {"suggestions": "small-vision:3b"},
+                "models": {"assistant": "small-vision:3b"},
                 "timeout": 60,
             }
             code, data = call("/api/admin/ai", admin, settings)
@@ -301,7 +332,7 @@ class AITest(unittest.TestCase):
             with app.connect() as db:
                 self.assertEqual(ai.config(db)["api_key"], "top-secret")
                 self.assertEqual(
-                    ai.config(db)["models"], {"suggestions": "small-vision:3b"}
+                    ai.config(db)["models"], {"assistant": "small-vision:3b"}
                 )
             call(
                 "/api/admin/ai",
@@ -321,9 +352,8 @@ class AITest(unittest.TestCase):
                 data["plan"],
                 {
                     "documents": "big-text:70b",
-                    "suggestions": "small-vision:3b",
-                    "assistant": "big-text:70b",
-                    "agenda": "big-text:70b",
+                    "images": "small-vision:3b",
+                    "assistant": "small-vision:3b",
                 },
             )
             code, data = call(

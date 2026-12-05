@@ -28,10 +28,15 @@ SETTINGS_KEY = "ai_config"
 APIS = ("ollama", "openai")
 # Tasks that exist in the app today. Each lists the capabilities its model needs.
 TASKS = {
-    "documents": {"label": "Document summaries", "needs": ("completion",)},
-    "suggestions": {"label": "Preparation suggestions", "needs": ("completion",)},
+    "documents": {
+        "label": "Reading documents (summary and agenda items)",
+        "needs": ("completion",),
+    },
+    "images": {
+        "label": "Reading images and scanned PDFs",
+        "needs": ("completion", "vision"),
+    },
     "assistant": {"label": "Trip assistant", "needs": ("completion",)},
-    "agenda": {"label": "Agenda drafting", "needs": ("completion",)},
 }
 # Ollama's default context window is small and silently truncates long prompts, so
 # requests ask for a window sized to the prompt, within these bounds (in tokens).
@@ -267,6 +272,7 @@ def parse_json(text):
 def context_size(messages, max_tokens):
     """A context window (tokens) big enough for the prompt plus the reply."""
     chars = sum(len(str(m.get("content", ""))) for m in messages)
+    chars += sum(3000 * len(m.get("images") or []) for m in messages)  # ~1k tokens each
     needed = chars // 3 + max_tokens + 256  # ~3 characters per token, conservatively
     size = MIN_CONTEXT
     while size < needed and size < MAX_CONTEXT:
@@ -274,8 +280,32 @@ def context_size(messages, max_tokens):
     return min(size, MAX_CONTEXT)
 
 
+def _openai_messages(messages):
+    """Ollama-style messages (with optional base64 "images") to OpenAI format."""
+    result = []
+    for m in messages:
+        images = m.get("images")
+        if not images:
+            result.append({k: v for k, v in m.items() if k != "images"})
+            continue
+        parts = [{"type": "text", "text": m.get("content", "")}]
+        for b64 in images:
+            mime = "image/png" if b64.startswith("iVBOR") else "image/jpeg"
+            if b64.startswith("UklGR"):
+                mime = "image/webp"
+            parts.append(
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+            )
+        result.append({"role": m["role"], "content": parts})
+    return result
+
+
 def chat(cfg, task, messages, *, json_mode=True, max_tokens=800):
-    """Send a chat request for a task. Returns (reply_text, model_name)."""
+    """Send a chat request for a task. Returns (reply_text, model_name).
+
+    A message may carry "images": a list of base64-encoded images (needs a model
+    with vision, such as the "images" task's model).
+    """
     model = resolve(cfg, task)
     if cfg["api"] == "ollama":
         payload = {
@@ -309,7 +339,7 @@ def chat(cfg, task, messages, *, json_mode=True, max_tokens=800):
     else:
         payload = {
             "model": model,
-            "messages": messages,
+            "messages": _openai_messages(messages),
             "temperature": 0,
             "max_tokens": max_tokens,
         }

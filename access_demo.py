@@ -25,6 +25,8 @@ ACCOUNTS = (
     ("admin@example.invalid", "Demo Administrator", "admin"),
 ) + EXTRA_DEMO_MEMBERS
 SESSIONS = {}
+# Session token -> email of the person a delegate is currently acting for.
+ACTING = {}
 
 
 def migrate(db):
@@ -34,6 +36,17 @@ def migrate(db):
     CREATE TABLE IF NOT EXISTS demo_trip_grants(trip_id INTEGER NOT NULL REFERENCES trips(id),email TEXT NOT NULL REFERENCES demo_users(email),permission TEXT NOT NULL CHECK(permission IN ('read','edit')),attendee INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(trip_id,email));
     CREATE TABLE IF NOT EXISTS demo_acknowledgments(trip_id INTEGER NOT NULL REFERENCES trips(id),email TEXT NOT NULL REFERENCES demo_users(email),change_id INTEGER NOT NULL REFERENCES changes(id),PRIMARY KEY(trip_id,email));"""
     )
+    # Delegation: the delegate may act for the principal (everything except admin
+    # powers), signed in as themselves.
+    db.execute("""CREATE TABLE IF NOT EXISTS account_delegates(
+        principal TEXT NOT NULL REFERENCES demo_users(email),
+        delegate TEXT NOT NULL REFERENCES demo_users(email),
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(principal, delegate))""")
+    if "actor_delegate" not in {
+        r["name"] for r in db.execute("PRAGMA table_info(changes)")
+    }:
+        db.execute("ALTER TABLE changes ADD COLUMN actor_delegate TEXT")
     if "active" not in {r["name"] for r in db.execute("PRAGMA table_info(demo_users)")}:
         db.execute(
             "ALTER TABLE demo_users ADD COLUMN active INTEGER NOT NULL DEFAULT 1"
@@ -66,20 +79,121 @@ def login(db, email):
     return token, user
 
 
-def current(db, headers):
+def _token(headers):
     cookie = SimpleCookie()
     try:
         cookie.load(headers.get("Cookie", ""))
     except Exception:
         return None
     token = cookie.get("waypoint_demo_session")
-    email = SESSIONS.get(token.value) if token else None
-    if not email:
+    return token.value if token and token.value in SESSIONS else None
+
+
+def signed_in(db, headers):
+    """The person who is actually signed in, ignoring any acting-for."""
+    token = _token(headers)
+    if not token:
         return None
     try:
-        return account(db, email)
+        return account(db, SESSIONS[token])
     except ValueError:
         return None
+
+
+def current(db, headers):
+    """The effective user for this request.
+
+    When a delegate is acting for someone, this is that person's account, with
+    "acting_by" naming the delegate and administrator powers removed.
+    """
+    real = signed_in(db, headers)
+    if not real:
+        return None
+    token = _token(headers)
+    principal = ACTING.get(token)
+    if principal:
+        if may_act(db, real["email"], principal):
+            user = account(db, principal)
+            user["role"] = "member"  # Admin powers are never delegated.
+            user["acting_by"] = {"email": real["email"], "name": real["name"]}
+            return user
+        ACTING.pop(token, None)  # Delegation was revoked or the account closed.
+    return real
+
+
+def may_act(db, delegate, principal):
+    if not db.execute(
+        "SELECT 1 FROM account_delegates WHERE delegate=? AND principal=?",
+        (delegate, principal),
+    ).fetchone():
+        return False
+    try:
+        account(db, principal)
+        return True
+    except ValueError:
+        return False
+
+
+def delegates(db, email):
+    """People who may act for this account."""
+    return [
+        dict(r)
+        for r in db.execute(
+            "SELECT u.email,u.name FROM account_delegates d JOIN demo_users u ON u.email=d.delegate WHERE d.principal=? ORDER BY u.name",
+            (email,),
+        )
+    ]
+
+
+def principals(db, email):
+    """Active accounts this person may act for."""
+    return [
+        dict(r)
+        for r in db.execute(
+            "SELECT u.email,u.name FROM account_delegates d JOIN demo_users u ON u.email=d.principal WHERE d.delegate=? AND u.active=1 ORDER BY u.name",
+            (email,),
+        )
+    ]
+
+
+def set_delegate(db, principal, p):
+    """Add or remove a delegate for the signed-in person's own account."""
+    action, email = p.get("action"), p.get("email")
+    if action not in {"add", "remove"} or not isinstance(email, str):
+        raise ValueError("Invalid delegation request")
+    email = email.strip().lower()
+    if action == "remove":
+        db.execute(
+            "DELETE FROM account_delegates WHERE principal=? AND delegate=?",
+            (principal["email"], email),
+        )
+        for token, acting in list(ACTING.items()):
+            if acting == principal["email"] and SESSIONS.get(token) == email:
+                ACTING.pop(token, None)
+        return
+    target = account(db, email)
+    if target["email"] == principal["email"]:
+        raise ValueError("You can't add yourself as a delegate")
+    db.execute(
+        "INSERT OR IGNORE INTO account_delegates(principal,delegate) VALUES(?,?)",
+        (principal["email"], target["email"]),
+    )
+
+
+def act_as(db, headers, email):
+    """Start acting for someone (email) or go back to your own account (None)."""
+    token = _token(headers)
+    real = signed_in(db, headers)
+    if not token or not real:
+        raise ValueError("Sign in required")
+    if email in (None, "", real["email"]):
+        ACTING.pop(token, None)
+        return
+    if not isinstance(email, str) or not may_act(
+        db, real["email"], email.strip().lower()
+    ):
+        raise ValueError("You can't act for that account")
+    ACTING[token] = email.strip().lower()
 
 
 def users(db):
@@ -346,16 +460,31 @@ def reviewed_through(db, tid, user):
     return row[0] if row else 0
 
 
+def _delegate(user):
+    return (user.get("acting_by") or {}).get("email")
+
+
+def own_change(change, user):
+    """Whether this person (as the same delegate, if any) made the change."""
+    return change["actor_email"] == user["email"] and change[
+        "actor_delegate"
+    ] == _delegate(user)
+
+
 def attribute_changes(db, user):
+    """Credit changes made in this request to the user (and their delegate)."""
+    delegate = (user.get("acting_by") or {}).get("email")
     db.create_function("waypoint_actor", 0, lambda: user["email"])
+    db.create_function("waypoint_delegate", 0, lambda: delegate)
     db.execute(
         """CREATE TEMP TRIGGER IF NOT EXISTS waypoint_change_actor AFTER INSERT ON main.changes
-        WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=waypoint_actor() WHERE id=NEW.id; END"""
+        WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=waypoint_actor(),actor_delegate=waypoint_delegate() WHERE id=NEW.id; END"""
     )
 
 
 def unread(db, tid, user):
     return db.execute(
-        "SELECT COUNT(*) FROM changes WHERE trip_id=? AND id>? AND (actor_email IS NULL OR actor_email<>?)",
-        (tid, reviewed_through(db, tid, user), user["email"]),
+        # A delegate's changes count as new for the person they acted for.
+        "SELECT COUNT(*) FROM changes WHERE trip_id=? AND id>? AND NOT (actor_email IS ? AND actor_delegate IS ?)",
+        (tid, reviewed_through(db, tid, user), user["email"], _delegate(user)),
     ).fetchone()[0]

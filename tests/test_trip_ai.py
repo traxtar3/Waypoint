@@ -10,7 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import access_demo as access
-import agenda_draft
+import doc_reader
+import doc_worker
 import ai
 import app
 import assistant
@@ -34,6 +35,9 @@ def fake_city_search(kind, query):
 
 
 DRAFT = {
+    "title": "Okinawa bookings",
+    "category": "Reservation",
+    "summary": "Flight UA 123 and Hotel Okinawa.",
     "items": [
         {
             "kind": "Flight",
@@ -106,7 +110,7 @@ class TripAITest(unittest.TestCase):
         patches = [
             patch.object(app, "DB", Path(tmp.name) / "trip-ai.db"),
             patch.object(app, "ACCESS_DEMO", True),
-            patch.object(agenda_draft.location_reference, "search", fake_city_search),
+            patch.object(doc_reader.location_reference, "search", fake_city_search),
         ]
         for p in patches:
             p.start()
@@ -171,55 +175,59 @@ class TripAITest(unittest.TestCase):
                 for t in ("events", "hotel_stays", "destinations")
             ]
 
-    def test_agenda_draft_review_and_import(self):
+    def process(self, did):
+        doc_worker.process(app.connect, app.TYPES, did)
+        with app.connect() as db:
+            return intake.get_doc(db, self.tid, did)
+
+    def trip_doc(self, did, token=None):
+        code, t = self.call(f"/api/trips/{self.tid}", token or self.owner)
+        return next(d for d in t["documents"] if d["id"] == did)
+
+    def test_dropped_document_adds_agenda_items(self):
         self.server.reply = DRAFT
-        did = self.upload("Flight UA 123 ... Hotel Okinawa ... Snorkel tour ...")
-        base = f"/api/trips/{self.tid}/documents/{did}/"
-        self.assertEqual(self.call(base + "agenda-draft", self.reader, {})[0], 403)
-        self.assertEqual(self.call(base + "agenda-draft", self.stranger, {})[0], 404)
+        url = f"/api/trips/{self.tid}/documents"
+        payload = {
+            "filename": "bookings.txt",
+            "content": base64.b64encode(b"UA 123 ... Hotel Okinawa").decode(),
+        }
+        self.assertEqual(self.call(url, self.reader, payload)[0], 403)
+        self.assertEqual(self.call(url, self.stranger, payload)[0], 404)
+        queued = []
+        with patch.object(doc_worker, "enqueue", queued.append):
+            code, data = self.call(url, self.owner, payload)
+        self.assertEqual(code, 201)
+        did = data["id"]
+        self.assertEqual(queued, [did])
+        self.assertEqual(self.trip_doc(did)["status"], "Processing")
         before = self.counts()
-        code, draft = self.call(base + "agenda-draft", self.owner, {})
-        self.assertEqual(code, 200, draft)
-        self.assertEqual(self.counts(), before)  # Reviewing saves nothing.
-        rows = {r["title"]: r for r in draft["rows"]}
-        self.assertEqual(len(draft["rows"]), 6)
-        self.assertEqual(draft["skipped"], ["Maybe a day trip to Kouri Island"])
-        self.assertEqual(draft["model"], "big-text:70b")
-        flight = rows["United 123 to Okinawa"]
-        self.assertEqual(flight["problems"], [])
-        self.assertEqual(flight["added_places"], ["Honolulu, Hawaii, United States"])
-        hotel = rows["Hotel Okinawa"]
-        self.assertEqual(hotel["kind"], "Lodging")
-        self.assertEqual((hotel["start"], hotel["end"]), ("15:00", "11:00"))
-        self.assertEqual(len(hotel["warnings"]), 2)
-        tour = rows["Snorkel tour"]
-        self.assertEqual((tour["start"], tour["end"]), ("09:00", "10:00"))
-        self.assertIn("assuming one hour", tour["warnings"][0])
-        self.assertIn("Outside the trip dates", rows["Festival"]["problems"][0])
-        self.assertTrue(rows["Festival"]["outside_trip"])
-        self.assertFalse(tour["outside_trip"])
+
+        doc = self.process(did)
         self.assertEqual(
-            rows["Dinner with cousins"]["problems"], ["No start time given"]
+            (doc["status"], doc["title"], doc["category"], doc["model"]),
+            ("Approved", "Okinawa bookings", "Reservation", "big-text:70b"),
         )
-        self.assertIn("Atlantis", rows["Lost city visit"]["problems"][0])
-        prompt = self.server.posts("/api/chat")[-1][2]["messages"][0]["content"]
-        self.assertIn("nearest 2027-01-17", prompt)
-        self.assertIn("Naha, Okinawa, Japan", prompt)
-
-        # The stored draft is reused; "redo" asks the model again.
-        calls = len(self.server.posts("/api/chat"))
-        self.call(base + "agenda-draft", self.owner, {})
-        self.assertEqual(len(self.server.posts("/api/chat")), calls)
-        self.call(base + "agenda-draft", self.owner, {"redo": True})
-        self.assertEqual(len(self.server.posts("/api/chat")), calls + 1)
-
-        indices = [r["index"] for r in draft["rows"]]
-        code, result = self.call(
-            base + "agenda-import", self.owner, {"indices": indices}
+        self.assertEqual(doc["summary"], "Flight UA 123 and Hotel Okinawa.")
+        events, stays, places = self.counts()
+        # Flight, tour, and the hotel (one stay, two check-in/out markers).
+        self.assertEqual(
+            (events - before[0], stays - before[1], places - before[2]), (4, 1, 1)
         )
-        self.assertEqual(code, 200, result)
-        self.assertEqual(result["added"], 3)
-        self.assertEqual(len(result["failed"]), 3)
+        agenda = self.trip_doc(did)["agenda"]
+        self.assertEqual(
+            sorted(a["title"] for a in agenda["added"]),
+            ["Hotel Okinawa", "Snorkel tour", "United 123 to Okinawa"],
+        )
+        reasons = {x["title"]: x["reason"] for x in agenda["not_added"]}
+        self.assertIn("Outside the trip dates", reasons["Festival"])
+        self.assertEqual(reasons["Dinner with cousins"], "No start time given")
+        self.assertIn("Atlantis", reasons["Lost city visit"])
+        self.assertTrue(
+            next(x for x in agenda["not_added"] if x["title"] == "Festival")["row"][
+                "outside_trip"
+            ]
+        )
+        self.assertEqual(agenda["mentioned"], ["Maybe a day trip to Kouri Island"])
         with app.connect() as db:
             f = db.execute(
                 "SELECT * FROM events WHERE trip_id=? AND kind='Flight'", (self.tid,)
@@ -229,64 +237,177 @@ class TripAITest(unittest.TestCase):
                 ("Pacific/Honolulu", "Asia/Tokyo", "UA 123", "Confirmed"),
             )
             self.assertEqual(f["start_utc"], "2027-01-17T20:00:00+00:00")
-            stay = db.execute(
-                "SELECT * FROM hotel_stays WHERE trip_id=?", (self.tid,)
+            tour = db.execute(
+                "SELECT * FROM events WHERE trip_id=? AND title='Snorkel tour'",
+                (self.tid,),
             ).fetchone()
-            self.assertEqual(stay["checkout_day"], "2027-01-21")
-            doc = intake.get_doc(db, self.tid, did)
-            self.assertEqual((doc["status"], doc["category"]), ("Approved", "Agenda"))
-            self.assertEqual(
-                db.execute(
-                    "SELECT COUNT(*) FROM destinations WHERE trip_id=?", (self.tid,)
-                ).fetchone()[0],
-                2,
-            )
-        code, again = self.call(base + "agenda-draft", self.owner, {})
-        self.assertEqual(sum(r["existing"] for r in again["rows"]), 3)
-        code, result = self.call(
-            base + "agenda-import", self.owner, {"indices": indices}
-        )
-        self.assertEqual(result["added"], 0)
-        for bad in ([], [99], ["0"], [0, 0], "0"):
-            self.assertEqual(
-                self.call(base + "agenda-import", self.owner, {"indices": bad})[0], 400
-            )
+            self.assertEqual((tour["start"], tour["end"]), ("09:00", "10:00"))
+            # Changes are credited to the person who added the document.
+            actors = {
+                r[0]
+                for r in db.execute(
+                    "SELECT actor_email FROM changes WHERE trip_id=?", (self.tid,)
+                )
+            }
+            self.assertEqual(actors, {"alex@example.invalid"})
+        # Someone else on the trip sees the new items as unreviewed changes.
+        code, t = self.call(f"/api/trips/{self.tid}", self.reader)
+        self.assertGreater(t["unread_changes"], 0)
+        code, t = self.call(f"/api/trips/{self.tid}", self.owner)
+        self.assertEqual(t["unread_changes"], 0)
 
-        # Removing the document removes its draft.
+        # Reading again doesn't duplicate anything.
+        base = f"/api/trips/{self.tid}/documents/{did}/"
+        with patch.object(doc_worker, "enqueue", queued.append):
+            self.assertEqual(self.call(base + "rescan", self.owner, {})[0], 200)
+        self.assertEqual(self.trip_doc(did)["status"], "Processing")
+        self.process(did)
+        self.assertEqual(self.counts(), [events, stays, places])
+        agenda = self.trip_doc(did)["agenda"]
+        self.assertEqual(agenda["added"], [])
+        self.assertEqual(
+            sum(x["reason"] == "Already on the agenda" for x in agenda["not_added"]),
+            3,
+        )
+        # Undo removes what the first reading added.
+        with app.connect() as db:
+            db.execute(
+                "UPDATE document_agenda SET added=? WHERE document_id=?",
+                (json.dumps(self.first_added(did, events)), did),
+            )
+            db.commit()
+        self.assertEqual(self.call(base + "undo-agenda", self.reader, {})[0], 403)
+        code, r = self.call(base + "undo-agenda", self.owner, {})
+        self.assertEqual(r["removed"], 3)
+        self.assertEqual(self.counts()[:2], before[:2])
+        self.assertEqual(self.trip_doc(did)["agenda"]["added"], [])
+
+        # Removing the document keeps nothing about it.
         self.call(base + "remove", self.owner, {})
         with app.connect() as db:
-            self.assertIsNone(agenda_draft.stored(db, self.tid, did))
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM document_agenda WHERE document_id=?", (did,)
+                ).fetchone()
+            )
 
-    def test_agenda_draft_errors_and_long_documents(self):
-        empty = self.upload(" ", name="empty.txt")
-        code, data = self.call(
-            f"/api/trips/{self.tid}/documents/{empty}/agenda-draft", self.owner, {}
+    def first_added(self, did, _):
+        with app.connect() as db:
+            out = [
+                {"kind": "event", "id": r["id"], "title": r["title"]}
+                for r in db.execute(
+                    "SELECT id,title FROM events WHERE trip_id=? AND reservation_id IS NULL AND deleted_at IS NULL",
+                    (self.tid,),
+                )
+            ]
+            out += [
+                {"kind": "stay", "id": r["id"], "title": r["title"]}
+                for r in db.execute(
+                    "SELECT id,title FROM hotel_stays WHERE trip_id=?", (self.tid,)
+                )
+            ]
+        return out
+
+    def test_attachments_images_and_failures(self):
+        self.server.reply = DRAFT
+        with app.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=?", (self.tid,)).fetchone()
+            eid = itinerary.write_event(
+                db,
+                self.tid,
+                itinerary.normalize_event(
+                    db,
+                    trip,
+                    {
+                        "title": "Meeting with the mayor",
+                        "kind": "Meeting",
+                        "day": "2027-01-20",
+                        "start": "10:00",
+                        "end": "11:00",
+                        "origin_id": 1,
+                    },
+                    app.TYPES,
+                ),
+            )
+            db.commit()
+            did, _ = intake.upload(
+                db,
+                self.tid,
+                {
+                    "filename": "mayor.txt",
+                    "content": base64.b64encode(b"Mayor bio").decode(),
+                    "purpose": "engagement",
+                    "event_id": eid,
+                },
+            )
+            db.commit()
+        before = self.counts()
+        doc = self.process(did)
+        # Background material attached to an agenda item adds no agenda items.
+        self.assertEqual(doc["status"], "Approved")
+        self.assertEqual(self.counts(), before)
+        self.assertIn(
+            "reference material",
+            self.server.posts("/api/chat")[-1][2]["messages"][0]["content"],
         )
-        self.assertEqual(code, 400)
-        self.assertIn("No readable text", data["error"])
+
+        # The assistant sees the attachment as background for that agenda item.
+        self.server.reply = {"answer": "Brief.", "sources": [f"D{did}"]}
+        code, data = self.call(
+            f"/api/trips/{self.tid}/assistant",
+            self.owner,
+            {"question": "Help me prepare for my meeting with the mayor"},
+        )
+        self.assertEqual(code, 200, data)
+        sent = self.server.posts("/api/chat")[-1][2]["messages"]
+        self.assertIn(
+            f"attached to [E{eid}] Meeting with the mayor", sent[1]["content"]
+        )
+        self.assertIn("Mayor bio", sent[1]["content"])
+        self.assertIn("General background", sent[0]["content"])
+
+        # Images are read with the vision model first.
+        png = b"\x89PNG\r\n\x1a\n" + b"pixels"
+        did = self.upload_raw("boarding.png", png)
+        self.server.reply = DRAFT
+        doc = self.process(did)
+        chats = self.server.posts("/api/chat")
+        self.assertEqual(chats[-2][2]["model"], "small-vision:3b")
+        self.assertIn("images", chats[-2][2]["messages"][0])
+        self.assertEqual(chats[-1][2]["model"], "big-text:70b")
+        self.assertIn("small-vision:3b", doc["extraction_note"])
+        self.assertEqual(doc["status"], "Approved")
+
+        # Failures are shown on the document.
+        did = self.upload_raw("blank.txt", b"   ")
+        doc = self.process(did)
+        self.assertEqual(doc["status"], "Failed")
+        self.assertIn("No readable text", doc["error"])
+        did = self.upload_raw("odd.txt", b"Dinner at 7pm on Jan 20")
         self.server.reply = "I can't help with that."
-        did = self.upload("Dinner at 7pm on Jan 20")
-        code, data = self.call(
-            f"/api/trips/{self.tid}/documents/{did}/agenda-draft", self.owner, {}
-        )
-        self.assertEqual(code, 400)
-        self.assertIn("readable draft", data["error"])
-        self.server.reply = {"items": [], "skipped": []}
+        doc = self.process(did)
+        self.assertEqual(doc["status"], "Failed")
+        self.assertIn("did not return", doc["error"])
+
+        # Long documents are read in parts.
+        self.server.reply = {"title": "Notes", "items": [], "skipped": []}
         long_text = ("A line of trip notes that goes on for a while.\n" * 400) * 2
-        did = self.upload(long_text, name="long.txt")
+        did = self.upload_raw("long.txt", long_text.encode())
         calls = len(self.server.posts("/api/chat"))
-        code, data = self.call(
-            f"/api/trips/{self.tid}/documents/{did}/agenda-draft", self.owner, {}
-        )
-        self.assertEqual((code, data["rows"]), (200, []))
-        self.assertEqual(
-            len(self.server.posts("/api/chat")) - calls,
-            len(agenda_draft._chunks(long_text)),
-        )
-        self.assertGreater(len(agenda_draft._chunks(long_text)), 1)
-        self.assertTrue(
-            all(len(c) <= agenda_draft.CHUNK for c in agenda_draft._chunks(long_text))
-        )
+        self.process(did)
+        pieces = doc_reader._chunks(long_text)
+        self.assertGreater(len(pieces), 1)
+        self.assertEqual(len(self.server.posts("/api/chat")) - calls, len(pieces))
+
+    def upload_raw(self, name, raw):
+        with app.connect() as db:
+            did, _ = intake.upload(
+                db,
+                self.tid,
+                {"filename": name, "content": base64.b64encode(raw).decode()},
+            )
+            db.commit()
+        return did
 
     def test_assistant_answers_from_trip_details(self):
         did = self.upload(
@@ -298,9 +419,7 @@ class TripAITest(unittest.TestCase):
             "Secret draft not yet saved", name="draft.txt", purpose="trip"
         )
         with app.connect() as db:
-            intake.review(
-                db, self.tid, did, {"action": "approve", "category": "Reference"}
-            )
+            db.execute("UPDATE documents SET status='Approved' WHERE id=?", (did,))
             trip = db.execute("SELECT * FROM trips WHERE id=?", (self.tid,)).fetchone()
             event = itinerary.normalize_event(
                 db,
@@ -341,7 +460,7 @@ class TripAITest(unittest.TestCase):
         self.assertIn("Maeda Point", context)
         self.assertIn("The gate code is 4321.", context)
         self.assertIn("Alex Morgan", context)
-        self.assertNotIn("Secret draft", context)  # Unsaved documents are left out.
+        self.assertNotIn("Secret draft", context)  # Still being read: left out.
         self.assertEqual(messages[-1]["content"], "What's the gate code?")
         self.assertEqual(messages[-3]["content"], "Where do we snorkel?")
 
@@ -350,6 +469,13 @@ class TripAITest(unittest.TestCase):
         code, data = self.call(url, self.owner, {"question": "Snorkel?"})
         self.assertEqual(data["answer"], "Snorkeling is at Maeda Point.")
         self.assertEqual(data["sources"][0]["id"], eid)
+        self.server.reply = f'Brief.\n\n**Sources**: ["E{eid}", "D{did}"]'
+        code, data = self.call(url, self.owner, {"question": "Prep me"})
+        self.assertEqual(data["answer"], "Brief.")
+        self.assertEqual(
+            [(s["kind"], s["id"]) for s in data["sources"]],
+            [("event", eid), ("document", did)],
+        )
         for bad in ({"question": ""}, {"question": "x" * 1001}, {}):
             self.assertEqual(self.call(url, self.owner, bad)[0], 400)
         self.assertIsNotNone(pending)
@@ -359,9 +485,18 @@ class TripAITest(unittest.TestCase):
         docs = [
             {
                 "id": 1,
+                "title": "Packing",
+                "filename": "p.txt",
+                "event_title": None,
                 "source_text": filler + "Ferry to Zamami leaves at 08:30.\n" + filler,
             },
-            {"id": 2, "source_text": "Short note about snacks."},
+            {
+                "id": 2,
+                "title": "Snacks",
+                "filename": "s.txt",
+                "event_title": None,
+                "source_text": "Short note about snacks.",
+            },
         ]
         picked = assistant.select_excerpts(docs, "When does the ferry to Zamami leave?")
         text = "".join(picked.get(1, []))
@@ -372,7 +507,7 @@ class TripAITest(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    agenda_draft.location_reference.source_status("city") == "reference",
+    doc_reader.location_reference.source_status("city") == "reference",
     "needs the GeoNames city catalog in reference-data/",
 )
 class CityMatchTest(unittest.TestCase):
@@ -394,17 +529,15 @@ class CityMatchTest(unittest.TestCase):
             db.execute(
                 "CREATE TABLE destinations(id INTEGER PRIMARY KEY, trip_id INT, name TEXT, zone TEXT, position INT, UNIQUE(trip_id,name,zone))"
             )
-            row, _ = agenda_draft._place(db, 1, city)
+            row, _ = doc_reader._place(db, 1, city)
             self.assertEqual(row["zone"], zone, city)
             # An existing destination is reused only when the qualifiers agree.
             if city == "Melbourne, FL":
-                self.assertEqual(agenda_draft._place(db, 1, "Melbourne, FL")[1], None)
-                other, added = agenda_draft._place(db, 1, "Melbourne, Victoria")
+                self.assertEqual(doc_reader._place(db, 1, "Melbourne, FL")[1], None)
+                other, added = doc_reader._place(db, 1, "Melbourne, Victoria")
                 self.assertEqual(other["zone"], "Australia/Melbourne")
                 self.assertIsNotNone(added)
-        self.assertEqual(
-            agenda_draft._place(db, 1, "Springfield, Nowhere"), (None, None)
-        )
+        self.assertEqual(doc_reader._place(db, 1, "Springfield, Nowhere"), (None, None))
 
 
 if __name__ == "__main__":

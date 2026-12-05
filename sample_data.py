@@ -24,7 +24,10 @@ def seed(db, tid):
             },
         )
         if not duplicate:
-            intake.review(db, tid, did, {"action": "approve", "category": "Reference"})
+            db.execute(
+                "UPDATE documents SET status='Approved',category='Reference' WHERE id=?",
+                (did,),
+            )
 
 
 def seed_event_bio(db):
@@ -46,7 +49,8 @@ def seed_event_bio(db):
         },
     )
     if not duplicate:
-        intake.review(
-            db, row["trip_id"], did, {"action": "approve", "category": "Reference"}
+        db.execute(
+            "UPDATE documents SET status='Approved',category='Reference' WHERE id=?",
+            (did,),
         )
     db.execute("INSERT INTO settings VALUES('fictional_bio_v1','1')")

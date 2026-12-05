@@ -12,7 +12,8 @@ from urllib.parse import urlsplit, parse_qs
 import ai
 import itinerary
 import intake
-import agenda_draft
+import doc_reader
+import doc_worker
 import assistant
 import access_demo
 import sample_data
@@ -135,7 +136,7 @@ def init():
             )
         itinerary.migrate(db)
         intake.migrate(db)
-        agenda_draft.migrate(db)
+        doc_reader.migrate(db)
         db.execute("UPDATE trips SET state='Planning' WHERE state='Approved'")
         if ACCESS_DEMO:
             access_demo.migrate(db)
@@ -376,7 +377,7 @@ def change_trip_lifecycle(db, trip, payload):
             ):
                 db.execute(f"DELETE FROM {table} WHERE trip_id=?", (tid,))
         db.execute(
-            "DELETE FROM agenda_drafts WHERE trip_id=? OR document_id IN (SELECT id FROM documents WHERE trip_id=?)",
+            "DELETE FROM document_agenda WHERE trip_id=? OR document_id IN (SELECT id FROM documents WHERE trip_id=?)",
             (tid, tid),
         )
         for table in (
@@ -527,7 +528,6 @@ class Handler(BaseHTTPRequestHandler):
                         "trip_lifecycle",
                         "multi_destination",
                         "document_intake",
-                        "preparation_proposals",
                         "document_lifecycle",
                     ],
                     "pdf_text_extraction": importlib.util.find_spec("pypdf")
@@ -541,12 +541,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"demo": False})
             with connect() as db:
                 user = access_demo.current(db, self.headers)
+                real = access_demo.signed_in(db, self.headers)
                 return self.send(
                     200,
                     {
                         "demo": True,
                         "user": user,
                         "users": access_demo.users(db),
+                        "delegates": (
+                            access_demo.delegates(db, real["email"]) if real else []
+                        ),
+                        "can_act_for": (
+                            access_demo.principals(db, real["email"]) if real else []
+                        ),
                         **(
                             {"managed_users": access_demo.managed_users(db)}
                             if user and user["role"] == "admin"
@@ -727,10 +734,9 @@ class Handler(BaseHTTPRequestHandler):
                 if ACCESS_DEMO:
                     cursor = access_demo.reviewed_through(db, t["id"], user)
                     for change in result["changes"]:
-                        change["unreviewed"] = (
-                            change["id"] > cursor
-                            and change["actor_email"] != user["email"]
-                        )
+                        change["unreviewed"] = change[
+                            "id"
+                        ] > cursor and not access_demo.own_change(change, user)
                 result["deleted_events"] = [
                     dict(r)
                     for r in db.execute(
@@ -739,7 +745,9 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 ]
                 result["documents"] = intake.list_docs(db, t["id"])
-                result["proposals"] = intake.list_proposals(db, t["id"])
+                agenda = doc_reader.results(db, t["id"])
+                for doc in result["documents"]:
+                    doc["agenda"] = agenda.get(doc["id"])
                 return self.send(200, result)
         files = {
             "/": ("index.html", "text/html; charset=utf-8"),
@@ -785,6 +793,16 @@ class Handler(BaseHTTPRequestHandler):
                     user = access_demo.current(db, self.headers)
                     if not user:
                         return self.send(401, {"error": "Sign in required"})
+                    if path == "/api/account/delegates":
+                        real = access_demo.signed_in(db, self.headers)
+                        access_demo.set_delegate(db, real, p)
+                        db.commit()
+                        return self.send(
+                            200, {"delegates": access_demo.delegates(db, real["email"])}
+                        )
+                    if path == "/api/account/act-as":
+                        access_demo.act_as(db, self.headers, p.get("email"))
+                        return self.send(200, {"ok": True})
                     if path in ("/api/admin/ai", "/api/admin/ai/models"):
                         if user["role"] != "admin":
                             return self.send(403, {"error": "Administrator required"})
@@ -916,23 +934,6 @@ class Handler(BaseHTTPRequestHandler):
                     len(parts) == 6
                     and parts[:2] == ["api", "trips"]
                     and parts[2].isdigit()
-                    and parts[3] == "proposals"
-                    and parts[4].isdigit()
-                    and parts[5] == "review"
-                ):
-                    tid, pid = int(parts[2]), int(parts[4])
-                    trip = db.execute(
-                        "SELECT deleted_at FROM trips WHERE id=?", (tid,)
-                    ).fetchone()
-                    if not trip or trip["deleted_at"]:
-                        return self.send(404, {"error": "Trip not found"})
-                    intake.review_proposal(db, tid, pid, p)
-                    db.commit()
-                    return self.send(200, {"ok": True})
-                if (
-                    len(parts) == 6
-                    and parts[:2] == ["api", "trips"]
-                    and parts[2].isdigit()
                     and parts[3] == "documents"
                     and parts[4].isdigit()
                 ):
@@ -946,58 +947,22 @@ class Handler(BaseHTTPRequestHandler):
                         intake.document_lifecycle(db, tid, did, parts[5])
                         db.commit()
                         return self.send(200, {"ok": True})
-                    if parts[5] == "analyze":
-                        doc = intake.get_doc(db, tid, did)
-                        if doc["status"] != "Pending":
-                            raise ValueError("Only pending documents can be analyzed")
-                        values = intake.draft(
-                            doc["source_text"], doc["instruction"], ai.config(db)
+                    if parts[5] == "rescan":
+                        intake.get_doc(db, tid, did)
+                        db.execute(
+                            "UPDATE documents SET status='Processing',error='' WHERE id=? AND trip_id=?",
+                            (did, tid),
                         )
-                        intake.save_draft(db, tid, did, values)
                         db.commit()
+                        doc_worker.enqueue(did)
                         return self.send(200, {"ok": True})
-                    if parts[5] == "extract":
-                        extracted = intake.refresh_extraction(db, tid, did)
-                        db.commit()
-                        return self.send(200, {"extracted": extracted})
-                    if parts[5] in {"agenda-draft", "agenda-import"}:
+                    if parts[5] == "undo-agenda":
                         full_trip = db.execute(
                             "SELECT * FROM trips WHERE id=?", (tid,)
                         ).fetchone()
-                        if parts[5] == "agenda-import":
-                            result = agenda_draft.apply(
-                                db, full_trip, did, p.get("indices"), TYPES
-                            )
-                        else:
-                            if p.get("redo") is True or not agenda_draft.stored(
-                                db, tid, did
-                            ):
-                                agenda_draft.create(
-                                    db, full_trip, did, ai.config(db), TYPES
-                                )
-                            result = agenda_draft.review(db, full_trip, did, TYPES)
+                        removed = doc_reader.undo(db, full_trip, did)
                         db.commit()
-                        return self.send(200, result)
-                    if parts[5] == "review":
-                        intake.review(db, tid, did, p)
-                        db.commit()
-                        return self.send(200, {"ok": True})
-                    if parts[5] == "suggest":
-                        doc = intake.get_doc(db, tid, did)
-                        if doc["status"] != "Approved":
-                            raise ValueError(
-                                "Approve the source before extracting suggestions"
-                            )
-                        values, model = intake.proposal_draft(
-                            doc["source_text"], ai.config(db)
-                        )
-                        result = intake.add_proposals(db, tid, did, values, model)
-                        db.commit()
-                        return self.send(200, result)
-                    if parts[5] == "proposals":
-                        result = intake.add_proposals(db, tid, did, [p])
-                        db.commit()
-                        return self.send(200, result)
+                        return self.send(200, {"removed": removed})
                 if (
                     len(parts) == 4
                     and parts[:2] == ["api", "trips"]
@@ -1035,13 +1000,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(200, {"ok": True})
                     if parts[3] == "documents":
                         did, duplicate = intake.upload(db, tid, p)
-                        if (
-                            not duplicate
-                            and p.get("store_now") is True
-                            and p.get("purpose") in {"trip", "engagement"}
-                        ):
-                            intake.review(db, tid, did, {"action": "approve"})
+                        if not duplicate:
+                            db.execute(
+                                "UPDATE documents SET uploaded_by=? WHERE id=?",
+                                (user["email"] if user else None, did),
+                            )
                         db.commit()
+                        if not duplicate:
+                            doc_worker.enqueue(did)
                         return self.send(
                             200 if duplicate else 201,
                             {"id": did, "duplicate": duplicate},
@@ -1130,6 +1096,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     init()
+    doc_worker.start(connect, TYPES)
     port = int(os.environ.get("WAYPOINT_PORT", "8790" if ACCESS_DEMO else "8788"))
     print(f"Waypoint local demo: http://127.0.0.1:{port}", flush=True)
     RetentionServer(("127.0.0.1", port), Handler).serve_forever()

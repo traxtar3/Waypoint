@@ -1,128 +1,29 @@
+"""Document storage and extraction (model reading is tested in test_trip_ai.py)."""
+
 import base64
-import io
-import json
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
+
 import app
 import intake
 
 
+def b64(raw):
+    return base64.b64encode(raw).decode()
+
+
 class IntakeTest(unittest.TestCase):
-    def test_document_type_recognition_unseen_civilian_samples(self):
-        cases = [
-            (
-                "Community pottery workshop agenda. Registration and closing remarks.",
-                "Agenda",
-            ),
-            (
-                "Hotel reservation confirmation. Booking reference: SAMPLE. Receipt.",
-                "Reservation",
-            ),
-            (
-                "Subject: Craft club announcement. Dear members, please reply. Regards.",
-                "Correspondence",
-            ),
-            ("Gardening handbook. Instructions for planting seedlings.", "Reference"),
-        ]
-        for source, category in cases:
-            self.assertEqual(
-                intake.recognize_document(source, "sample.txt"),
-                {"category": category, "state": "recognized"},
-            )
-        self.assertEqual(
-            intake.recognize_document("Random notes", "sample.txt")["state"],
-            "uncertain",
-        )
-        self.assertEqual(
-            intake.recognize_document("", "scan.pdf")["state"], "unreadable"
-        )
-        self.assertEqual(
-            intake.recognize_document(
-                "Workshop agenda with registration. Reservation confirmation with booking reference.",
-                "sample.pdf",
-            )["state"],
-            "uncertain",
-        )
-
-    def test_recognition_keeps_document_pending(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                raw = b"Community workshop agenda. Registration and closing remarks."
-                did, _ = intake.upload(
-                    db,
-                    1,
-                    {
-                        "filename": "unseen-sample.txt",
-                        "content": base64.b64encode(raw).decode(),
-                        "non_sensitive": True,
-                        "purpose": "plan",
-                    },
-                )
-                doc = intake.get_doc(db, 1, did)
-                self.assertEqual(doc["recognition"]["category"], "Agenda")
-                self.assertEqual(
-                    db.execute(
-                        "SELECT status FROM documents WHERE id=?", (did,)
-                    ).fetchone()[0],
-                    "Pending",
-                )
-                self.assertEqual(
-                    db.execute(
-                        "SELECT original FROM documents WHERE id=?", (did,)
-                    ).fetchone()[0],
-                    raw,
-                )
-
-    def test_recognition_on_civilian_pdf_fixtures(self):
-        root = Path(__file__).resolve().parents[1] / "fixtures"
-        for name, category in [
-            ("faux-agenda-01-community-arts-forum.pdf", "Agenda"),
-            ("faux-agenda-02-garden-symposium.pdf", "Agenda"),
-            ("faux-flight-confirmation.pdf", "Reservation"),
-        ]:
-            source, _ = intake.extract(name, (root / name).read_bytes())
-            self.assertEqual(
-                intake.recognize_document(source, name),
-                {"category": category, "state": "recognized"},
-            )
-
-    def test_reupload_removed_document(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                payload = {
-                    "filename": "sample.txt",
-                    "content": base64.b64encode(b"Fictional note").decode(),
-                    "non_sensitive": True,
-                    "purpose": "trip",
-                }
-                did, _ = intake.upload(db, 1, payload)
-                intake.review(db, 1, did, {"action": "approve"})
-                intake.document_lifecycle(db, 1, did, "remove")
-                self.assertIsNone(
-                    db.execute("SELECT id FROM documents WHERE id=?", (did,)).fetchone()
-                )
-                did, duplicate = intake.upload(db, 1, {**payload, "purpose": "plan"})
-                self.assertFalse(duplicate)
-                restored = intake.get_doc(db, 1, did)
-                self.assertEqual(
-                    (restored["purpose"], restored["status"]), ("plan", "Pending")
-                )
-                self.assertEqual(intake.upload(db, 1, payload), (did, True))
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM documents WHERE trip_id=1"
-                    ).fetchone()[0],
-                    1,
-                )
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = patch.object(app, "DB", Path(tmp.name) / "test.db")
+        p.start()
+        self.addCleanup(p.stop)
+        app.init()
 
     def test_pdf_fixture_extraction(self):
         root = Path(__file__).resolve().parents[1] / "fixtures"
@@ -136,309 +37,107 @@ class IntakeTest(unittest.TestCase):
             source, note = intake.extract(name, (root / name).read_bytes())
             self.assertIn(expected, source, note)
 
-    def test_direct_document_storage(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
+    def test_extraction_formats_and_validation(self):
+        self.assertEqual(intake.extract("a.txt", b"\xef\xbb\xbfhello")[0], "hello")
+        eml = b"Subject: Hotel\r\nContent-Type: text/plain\r\n\r\nCheck in at 3pm"
+        text, _ = intake.extract("mail.eml", eml)
+        self.assertIn("Subject: Hotel", text)
+        self.assertIn("Check in at 3pm", text)
+        png = b"\x89PNG\r\n\x1a\n" + b"data"
+        self.assertEqual(intake.extract("shot.png", png)[0], "")
+        for name, raw in (
+            ("x.png", b"not a png"),
+            ("x.pdf", b"not a pdf"),
+            ("x.exe", b"MZ"),
         ):
-            app.init()
+            with self.assertRaises(ValueError):
+                intake.extract(name, raw)
+        self.assertEqual(intake.images_for("shot.png", png), [png])
+        self.assertEqual(intake.images_for("notes.txt", b"x"), [])
 
-            def post(payload):
-                body = json.dumps(payload).encode()
-                result = []
-                h = SimpleNamespace(
-                    path="/api/trips/1/documents",
-                    headers={
-                        "Content-Type": "application/json",
-                        "Content-Length": str(len(body)),
-                    },
-                    rfile=io.BytesIO(body),
-                    send=lambda code, data: result.append((code, data)),
-                )
-                app.Handler.do_POST(h)
-                return result[0]
+    def test_png_encoder_makes_valid_images(self):
+        data = intake._png(2, 1, False, bytes([255, 0, 0, 0, 255, 0]))
+        self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+        length, kind = struct.unpack(">I4s", data[8:16])
+        self.assertEqual((length, kind), (13, b"IHDR"))
+        idat = data.index(b"IDAT")
+        size = struct.unpack(">I", data[idat - 4 : idat])[0]
+        rows = zlib.decompress(data[idat + 4 : idat + 4 + size])
+        self.assertEqual(rows, b"\x00" + bytes([255, 0, 0, 0, 255, 0]))
+        self.assertIsNone(intake._png(10, 10, True, b"short"))
 
-            for purpose, event_id in [
-                ("trip", None),
-                ("engagement", 2),
-                ("plan", None),
-            ]:
-                payload = {
-                    "filename": purpose + ".txt",
-                    "content": base64.b64encode(
-                        ("Fictional " + purpose).encode()
-                    ).decode(),
-                    "non_sensitive": True,
-                    "purpose": purpose,
-                    "event_id": event_id,
-                    "store_now": True,
-                }
-                code, result = post(payload)
-                self.assertEqual(code, 201)
-                with app.connect() as db:
-                    self.assertEqual(
-                        intake.get_doc(db, 1, result["id"])["status"],
-                        "Pending" if purpose == "plan" else "Approved",
-                    )
-                self.assertEqual(
-                    post(payload), (200, {"id": result["id"], "duplicate": True})
-                )
-
-    def test_remove_permanently_deletes_source_and_proposals(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                raw = b"Fictional reference"
-                did, _ = intake.upload(
-                    db,
-                    1,
-                    {
-                        "filename": "sample.txt",
-                        "content": base64.b64encode(raw).decode(),
-                        "non_sensitive": True,
-                    },
-                )
-                intake.review(db, 1, did, {"action": "approve"})
-                intake.add_proposals(
-                    db,
-                    1,
-                    did,
-                    [
-                        {
-                            "kind": "Question",
-                            "title": "Reference",
-                            "detail": "Review the reference",
-                            "evidence": "Fictional reference",
-                        }
-                    ],
-                )
-                with self.assertRaises(ValueError):
-                    intake.document_lifecycle(db, 999, did, "remove")
-                intake.document_lifecycle(db, 1, did, "remove")
-                self.assertEqual(intake.list_docs(db, 1), [])
-                self.assertEqual(intake.list_proposals(db, 1), [])
-                with self.assertRaises(ValueError):
-                    intake.get_doc(db, 1, did)
-                with self.assertRaises(ValueError):
-                    intake.document_lifecycle(db, 1, did, "restore")
-                self.assertIsNone(
-                    db.execute(
-                        "SELECT original FROM documents WHERE id=?", (did,)
-                    ).fetchone()
-                )
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM preparation_proposals WHERE document_id=?",
-                        (did,),
-                    ).fetchone()[0],
-                    0,
-                )
-
-    def test_intake_routing_and_images(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                base = {
-                    "filename": "synthetic.txt",
-                    "content": base64.b64encode(
-                        b"Fictional workshop material"
-                    ).decode(),
-                    "non_sensitive": True,
-                    "purpose": "engagement",
-                    "event_id": 2,
-                    "instruction": "Summarize the topic.",
-                }
-                with self.assertRaises(ValueError):
-                    intake.upload(db, 1, {**base, "event_id": 999})
-                did, _ = intake.upload(db, 1, base)
-                d = intake.get_doc(db, 1, did)
-                self.assertEqual(
-                    (
-                        d["purpose"],
-                        d["event_id"],
-                        d["instruction"],
-                        d["source_integrity"],
-                    ),
-                    ("engagement", 2, "Summarize the topic.", True),
-                )
-                self.assertEqual(
-                    intake.upload(db, 1, {**base, "purpose": "plan"}), (did, True)
-                )
-                self.assertEqual(intake.get_doc(db, 1, did)["purpose"], "engagement")
-                raw = b"\x89PNG\r\n\x1a\n" + b"fictional fixture"
-                image_id, _ = intake.upload(
-                    db,
-                    1,
-                    {
-                        "filename": "sample.png",
-                        "content": base64.b64encode(raw).decode(),
-                        "non_sensitive": True,
-                        "purpose": "plan",
-                    },
-                )
-                self.assertIn("OCR", intake.get_doc(db, 1, image_id)["extraction_note"])
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM events WHERE trip_id=1"
-                    ).fetchone()[0],
-                    4,
-                )
-
-    def test_preparation_proposals(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                raw = b"Fictional workshop: discuss accessibility and volunteer engagement."
-                did, _ = intake.upload(
-                    db,
-                    1,
-                    {
-                        "filename": "sample.txt",
-                        "content": base64.b64encode(raw).decode(),
-                        "non_sensitive": True,
-                    },
-                )
-                value = {
-                    "kind": "Talking point",
-                    "title": "Accessibility",
-                    "detail": "Discuss accessibility.",
-                    "evidence": "discuss accessibility and volunteer engagement",
-                }
-                with self.assertRaises(ValueError):
-                    intake.add_proposals(db, 1, did, [value])
-                intake.review(db, 1, did, {"action": "approve"})
-                self.assertEqual(
-                    intake.add_proposals(db, 1, did, [value], "mock-local"),
-                    {"added": 1, "duplicate": 0},
-                )
-                self.assertEqual(
-                    intake.add_proposals(db, 1, did, [value]),
-                    {"added": 0, "duplicate": 1},
-                )
-                with self.assertRaises(ValueError):
-                    intake.add_proposals(
-                        db, 1, did, [{**value, "evidence": "Invented quote"}]
-                    )
-                pid = intake.list_proposals(db, 1)[0]["id"]
-                with self.assertRaises(ValueError):
-                    intake.review_proposal(db, 999, pid, {"action": "approve"})
-                intake.review_proposal(
-                    db,
-                    1,
-                    pid,
-                    {"action": "approve", "title": "Accessibility discussion"},
-                )
-                result = intake.list_proposals(db, 1)[0]
-                self.assertEqual(result["draft_title"], "Accessibility")
-                self.assertEqual(result["title"], "Accessibility discussion")
-                self.assertEqual(result["status"], "Approved")
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM events WHERE trip_id=1"
-                    ).fetchone()[0],
-                    4,
-                )
-                with self.assertRaises(ValueError):
-                    intake.review_proposal(db, 1, pid, {"action": "reject"})
-
-    def test_intake_review_isolation(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-
-            def post(path, p):
-                body = json.dumps(p).encode()
-                result = []
-                h = SimpleNamespace(
-                    path=path,
-                    headers={
-                        "Content-Type": "application/json",
-                        "Content-Length": str(len(body)),
-                    },
-                    rfile=io.BytesIO(body),
-                    send=lambda code, data: result.append((code, data)),
-                )
-                app.Handler.do_POST(h)
-                return result[0]
-
-            raw = b"Fictional community workshop: accessibility and volunteer training."
-            payload = {
-                "filename": "sample.txt",
-                "content": base64.b64encode(raw).decode(),
-                "non_sensitive": True,
-            }
-            path = "/api/trips/1/documents"
-            # No sensitivity attestation is required.
-            del payload["non_sensitive"]
-            code, r = post(path, payload)
-            self.assertEqual(code, 201)
-            did = r["id"]
-            self.assertEqual(post(path, payload), (200, {"id": did, "duplicate": True}))
-            with app.connect() as db:
-                self.assertEqual(
-                    db.execute(
-                        "SELECT original FROM documents WHERE id=?", (did,)
-                    ).fetchone()[0],
-                    raw,
-                )
-                self.assertEqual(intake.get_doc(db, 1, did)["status"], "Pending")
-                with self.assertRaises(ValueError):
-                    intake.get_doc(db, 999, did)
-            with patch.object(
-                intake,
-                "draft",
-                return_value=(
-                    "Workshop notes",
-                    "Read-ahead",
-                    "Community participation.",
-                    "mock-local",
-                ),
+    def test_upload_stores_and_queues_documents(self):
+        with app.connect() as db:
+            base = {"filename": "plans.txt", "content": b64(b"Dinner Friday 7pm")}
+            did, dup = intake.upload(db, 1, {**base, "purpose": "plan"})
+            doc = intake.get_doc(db, 1, did)
+            # "plan" from older clients is now just a trip document.
+            self.assertEqual(
+                (dup, doc["purpose"], doc["status"], doc["source_integrity"]),
+                (False, "trip", "Processing", True),
+            )
+            self.assertEqual(doc["source_text"], "Dinner Friday 7pm")
+            self.assertEqual(intake.upload(db, 1, base), (did, True))
+            for bad in (
+                {**base, "filename": ""},
+                {**base, "filename": "a\x00.txt"},
+                {**base, "content": "!!!"},
+                {**base, "content": ""},
+                {**base, "purpose": "elsewhere"},
+                {**base, "purpose": "engagement", "event_id": 999},
             ):
-                self.assertEqual(post(f"{path}/{did}/analyze", {})[0], 200)
-            self.assertEqual(
-                post(
-                    f"{path}/{did}/review",
-                    {
-                        "action": "approve",
-                        "title": "Reviewed notes",
-                        "category": "Read-ahead",
-                        "summary": "Reviewed.",
-                    },
-                )[0],
-                200,
+                with self.assertRaises(ValueError):
+                    intake.upload(db, 1, bad)
+            eid = db.execute("SELECT id FROM events WHERE trip_id=1").fetchone()[0]
+            att, _ = intake.upload(
+                db,
+                1,
+                {
+                    "filename": "mayor.txt",
+                    "content": b64(b"Mayor bio"),
+                    "purpose": "engagement",
+                    "event_id": eid,
+                },
             )
-            self.assertEqual(
-                post(f"{path}/{did}/review", {"action": "approve"})[0], 400
-            )
-            with app.connect() as db:
-                self.assertEqual(intake.get_doc(db, 1, did)["status"], "Approved")
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM events WHERE trip_id=1"
-                    ).fetchone()[0],
-                    4,
-                )
-                self.assertEqual(
-                    db.execute("SELECT count(*) FROM documents").fetchone()[0], 1
-                )
+            self.assertEqual(intake.get_doc(db, 1, att)["event_id"], eid)
 
-    def test_email_and_invalid_draft(self):
-        text, note = intake.extract(
-            "sample.eml",
-            b"Subject: Fictional sample\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPublic workshop notes.",
-        )
-        self.assertIn("Public workshop notes", text)
-        self.assertIn("Attachments", note)
-        with self.assertRaises(ValueError):
-            intake.validate_draft(
-                {"title": "Example", "category": "Invalid", "summary": ""}
+    def test_remove_and_reupload(self):
+        with app.connect() as db:
+            p = {"filename": "note.txt", "content": b64(b"Ferry 8:30")}
+            did, _ = intake.upload(db, 1, p)
+            db.execute(
+                "INSERT INTO document_agenda(document_id,trip_id) VALUES(?,1)", (did,)
             )
+            intake.document_lifecycle(db, 1, did, "remove")
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM documents WHERE id=?", (did,)).fetchone()
+            )
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM document_agenda WHERE document_id=?", (did,)
+                ).fetchone()
+            )
+            again, dup = intake.upload(db, 1, p)
+            self.assertFalse(dup)
+            self.assertEqual(intake.get_doc(db, 1, again)["status"], "Processing")
+            # A soft-deleted copy is brought back and read again.
+            db.execute(
+                "UPDATE documents SET deleted_at=CURRENT_TIMESTAMP,status='Approved' WHERE id=?",
+                (again,),
+            )
+            self.assertEqual(intake.upload(db, 1, p), (again, False))
+            self.assertEqual(intake.get_doc(db, 1, again)["status"], "Processing")
+
+    def test_legacy_pending_documents_become_saved(self):
+        with app.connect() as db:
+            did, _ = intake.upload(
+                db, 1, {"filename": "old.txt", "content": b64(b"Old upload")}
+            )
+            db.execute("UPDATE documents SET status='Pending' WHERE id=?", (did,))
+            db.commit()
+        app.init()
+        with app.connect() as db:
+            self.assertEqual(intake.get_doc(db, 1, did)["status"], "Approved")
 
 
 if __name__ == "__main__":

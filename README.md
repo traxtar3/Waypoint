@@ -54,13 +54,13 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 - **Trips:** create and edit trips, set status (Proposed, Planning, Ready, In progress, Complete, Cancelled), and filter the dashboard. Each trip gets a unique six-character reference code. Deleted trips can be restored for 180 days.
 - **Itinerary:** multiple destinations with automatic time zones, flights with separate departure and arrival dates and zones, linked hotel check-in/check-out, plus restaurants, tours, car rentals and other events. List, calendar (drag to move or resize) and reservations views, overlap warnings, and change history.
 - **People:** trip owners share with individual Editor or Read only access. Admins have full access to every trip and can add, deactivate, remove, promote and demote users. Each person can mark changes as reviewed.
+- **Delegation:** under Account settings, anyone can add delegates (a secretary, a partner). A delegate signs in as themselves and chooses "Act for …"; they can then do everything that person can, except administrator tasks. The change history shows "Delegate for Person", and those changes count as new for the person.
 - **Calendar:** a month view of the trips you own or are traveling on.
-- **Documents:** upload TXT, MD, EML, PDF or images, or paste text. Originals are kept, text is extracted, and the local AI can draft a title, type and summary for review.
-- **Agenda from documents:** the local AI reads any document or pasted text (confirmations, itineraries, notes) and drafts flights, hotel stays and activities. Each item is checked against the trip (dates, cities and time zones, duplicates) and only the ones you select are added. New cities are added as destinations from the city catalog.
-- **Trip assistant:** ask questions about a trip; the local AI answers from the trip's agenda, hotel stays, travelers and saved documents, and links to the items it used. It only reads; it never changes the trip.
+- **Documents:** drag files onto Trip documents (TXT, MD, EML, PDF, PNG, JPEG, WEBP) or paste text. Originals are kept. In the background the local AI reads each one (images and scanned PDFs with a vision model), gives it a title, type and summary, and adds the dated flights, hotel stays and activities that check out against the trip (dates, cities and time zones, not already there). The document card lists what was added (with Undo), what wasn't and why (with "Add by hand"), and plans mentioned without a date. Files attached to an agenda item are read as background only.
+- **Trip assistant:** ask about a trip, or ask for help preparing ("Help me prepare for my meeting with the mayor"). The local AI uses the trip's agenda, hotel stays, travelers and documents (favoring files attached to the item you ask about), keeps general knowledge in a separate labeled section, and links to the items it used. It only reads; it never changes the trip.
 - **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), photos and scanned PDFs aren't read by AI, and there are no live flight or address lookups. See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library), and there are no live flight or address lookups. See `docs/HANDOFF.md`.
 
 ## Project layout
 
@@ -70,8 +70,9 @@ Known gaps (being worked on): no real portal sign-in yet (a development account 
 | `access_demo.py` | Accounts, sessions, trip ownership and sharing, admin user management |
 | `itinerary.py` | Destinations, time-zone math, agenda items, hotel stays |
 | `ai.py` | Model service settings, model discovery and selection (including auto), chat calls |
-| `intake.py` | Document upload, text extraction, AI drafts, preparation suggestions |
-| `agenda_draft.py` | AI-drafted agenda items from documents: draft, check against the trip, import |
+| `intake.py` | Document upload and storage, text extraction, image reading (vision) |
+| `doc_reader.py` | Reads a document with the model: summary and agenda items; checks items against the trip, adds them, undo |
+| `doc_worker.py` | Background queue that processes uploaded documents one at a time |
 | `assistant.py` | Trip assistant: builds the trip context, asks the model, checks citations |
 | `book_export.py` | Word (.docx) trip-book export |
 | `location_reference.py` | Offline city/address autocomplete |
