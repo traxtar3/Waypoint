@@ -2768,10 +2768,13 @@ function uploadDocument(dropped) {
 async function addTripFiles(tid, files) {
   const result = await submitFiles(tid, files, { purpose: "trip" });
   await trip(tid);
-  $("#notice").textContent =
+  const message =
     (result.ids.length
       ? `Reading ${result.ids.length} document${result.ids.length === 1 ? "" : "s"}… agenda items will appear as they're found.`
       : "") + (result.errors.length ? " " + result.errors.join(" · ") : "");
+  $("#notice").textContent = message;
+  if ($("#document-upload-status"))
+    $("#document-upload-status").textContent = message;
 }
 function fileQueueFields() {
   return '<div class="upload-drop" id="modal-drop"><strong>Drop files here</strong><label class="file-picker">Choose files<input id="document-file" type="file" multiple accept=".txt,.md,.eml,.pdf,.png,.jpg,.jpeg,.webp"></label><small>Up to 5 MB per file</small></div><div id="selected-files" class="selected-files"></div>';
@@ -2849,21 +2852,6 @@ async function submitFiles(tid, files, options) {
   }
   return { ids, errors };
 }
-function bindDrop(zone, handler) {
-  if (!zone) return;
-  zone.ondragover = (e) => {
-    if (e.dataTransfer.types.includes("Files")) {
-      e.preventDefault();
-      zone.classList.add("drag-active");
-    }
-  };
-  zone.ondragleave = () => zone.classList.remove("drag-active");
-  zone.ondrop = (e) => {
-    e.preventDefault();
-    zone.classList.remove("drag-active");
-    if (e.dataTransfer.files.length) handler([...e.dataTransfer.files]);
-  };
-}
 async function docLifecycle(did, action) {
   const h = await api("/api/health");
   if (!h.features?.includes("document_lifecycle"))
@@ -2917,7 +2905,7 @@ function documentsPanel(t) {
   };
   const card = (d) =>
     `<article class="reservation-card document-card"><div class="reservation-card-head"><h3>${esc(d.title || d.filename)}</h3>${d.status === "Processing" ? '<span class="status">Reading…</span>' : d.status === "Failed" ? '<span class="status danger-text">Couldn\'t read</span>' : `<span class="status">${esc(d.category)}</span>`}</div>${d.title !== d.filename ? `<p class="muted">${esc(d.filename)}</p>` : ""}${d.status === "Failed" ? `<p class="error">${esc(d.error)}</p>` : ""}${d.summary ? `<p class="document-summary">${esc(d.summary)}</p>` : ""}${d.status === "Approved" ? agendaLine(d) : ""}<div class="view-actions"><button data-open-original="${d.id}">Open</button>${edit && d.status !== "Processing" ? `<button data-rescan-doc="${d.id}">Read again</button>` : ""}${edit ? `<button class="danger" data-remove-doc="${d.id}">Remove</button>` : ""}</div></article>`;
-  return `<div class="section-head"><h3>Trip documents</h3>${edit ? '<button class="primary" id="upload-doc">+ Add document</button>' : ""}</div>${edit ? '<div class="upload-drop document-drop" id="document-drop"><strong>Drop files here</strong><span class="muted">Confirmations, itineraries, screenshots, notes</span></div>' : ""}${docs.length ? docs.map(card).join("") : '<p class="muted">No documents yet.</p>'}<p class="muted" id="pdf-status"></p>`;
+  return `<div class="section-head"><h3>Trip documents</h3>${edit ? '<button class="primary" id="upload-doc">+ Add document</button>' : ""}</div>${edit ? '<div class="upload-drop document-drop" id="document-drop"><strong>Drop files anywhere on this trip</strong><span class="muted">or click to choose files or paste text</span></div><p class="muted" id="document-upload-status" role="status"></p>' : ""}${docs.length ? docs.map(card).join("") : '<p class="muted">No documents yet.</p>'}<p class="muted" id="pdf-status"></p>`;
 }
 let docPoll = null;
 function watchProcessing(t) {
@@ -2955,16 +2943,53 @@ async function trip(id, requestedMode = null) {
   nav("trips");
   renderTrip();
 }
-// A file dropped outside a drop area would otherwise replace the app page.
-window.addEventListener("dragover", (e) => e.preventDefault());
-window.addEventListener("drop", (e) => e.preventDefault());
+// Files dragged from the desktop can be dropped anywhere on an open trip page
+// (while a dialog is open, only on its own drop area). dragenter/dragleave fire
+// for every child element, so a depth count keeps the highlight steady.
+let fileDragDepth = 0;
+const draggingFiles = (e) =>
+  Array.from(e.dataTransfer?.types || []).includes("Files");
+const tripAcceptsFiles = () =>
+  !dialog.open && active && active.can_edit !== false && $("#trip-documents");
+const endFileDrag = () => {
+  fileDragDepth = 0;
+  document.body.classList.remove("file-drag");
+};
+window.addEventListener("dragenter", (e) => {
+  if (!draggingFiles(e)) return;
+  e.preventDefault();
+  fileDragDepth++;
+  if (tripAcceptsFiles()) document.body.classList.add("file-drag");
+});
+window.addEventListener("dragleave", (e) => {
+  if (draggingFiles(e) && --fileDragDepth <= 0) endFileDrag();
+});
+window.addEventListener("dragover", (e) => {
+  // Always cancel, so a stray drop never replaces the app with the file.
+  e.preventDefault();
+  if (!draggingFiles(e)) return;
+  const ok = dialog.open
+    ? e.target.closest?.("#modal-drop")
+    : tripAcceptsFiles();
+  e.dataTransfer.dropEffect = ok ? "copy" : "none";
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  endFileDrag();
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (!files.length || !tripAcceptsFiles()) return;
+  const status = $("#document-upload-status");
+  if (status)
+    status.textContent = `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}…`;
+  addTripFiles(active.id, files).catch((err) => {
+    $("#notice").textContent = err.message;
+    if ($("#document-upload-status"))
+      $("#document-upload-status").textContent = err.message;
+  });
+});
+window.addEventListener("dragend", endFileDrag);
 function bindDocumentActions(t) {
   if ($("#document-drop")) $("#document-drop").onclick = () => uploadDocument();
-  bindDrop($("#trip-documents"), (files) =>
-    addTripFiles(t.id, files).catch(
-      (err) => ($("#notice").textContent = err.message),
-    ),
-  );
   screen.querySelectorAll("[data-rescan-doc]").forEach(
     (b) =>
       (b.onclick = async () => {
@@ -3063,15 +3088,7 @@ function renderTrip() {
             `<div class="side-row">${esc(x.name)}<small>${esc(x.role)}${x.permission ? ` <span class="team-permission">· ${esc(x.permission)}</span>` : ""}</small></div>`,
         )
         .join("") || '<p class="muted">No travelers assigned.</p>'
-    }</div><div class="panel" id="change-history"><div class="section-head"><h3>Change history</h3>${demoSession?.demo && t.unread_changes ? '<button id="ack-visible">Acknowledge</button>' : ""}</div>${demoSession?.demo && t.unread_changes ? `<p class="change-review-status has-new">${t.unread_changes} unreviewed change${t.unread_changes === 1 ? "" : "s"}</p>` : ""}${
-      t.changes
-        .filter((x, i) => i < 10 || x.unreviewed)
-        .map(
-          (x) =>
-            `<div class="side-row ${x.unreviewed ? "unread-change" : ""}">${x.unreviewed ? '<span class="change-new-label">New</span> ' : ""}${esc(x.detail)}${x.actor_delegate ? `<small class="muted"> · ${esc(personName(x.actor_delegate))} for ${esc(personName(x.actor_email))}</small>` : ""}</div>`,
-        )
-        .join("") || '<p class="muted">No changes recorded.</p>'
-    }</div><div class="panel trip-document-panel" id="trip-documents">${documentsPanel(t)}</div></aside></div><div class="trip-delete">${t.deleted_events?.length ? '<button id="deleted-events">Deleted agenda items</button>' : ""}<button class="danger" id="delete-trip">Delete trip</button><span class="muted">Recoverable for 180 days from Deleted trips.</span></div>`;
+    }</div><div class="panel trip-document-panel" id="trip-documents">${documentsPanel(t)}</div></aside></div><div class="trip-delete"><button id="change-history">Change history</button>${t.deleted_events?.length ? '<button id="deleted-events">Deleted agenda items</button>' : ""}<button class="danger" id="delete-trip">Delete trip</button><span class="muted">Recoverable for 180 days from Deleted trips.</span></div>`;
   $("#undo").onclick = undoLast;
   $("#add").onclick = () =>
     eventModal(agendaDay === "all" ? {} : { day: agendaDay });
@@ -3219,33 +3236,14 @@ function renderTrip() {
     );
   if ($("#deleted-events"))
     $("#deleted-events").onclick = () => deletedAgendaItems(t);
+  $("#change-history").onclick = () => reviewTripChanges(t);
   if (demoSession?.demo) {
     const controls = document.createElement("div");
     controls.className = "view-actions demo-access-controls";
     controls.innerHTML = `${t.can_edit === false ? '<span class="muted">Read only</span>' : ""}${t.unread_changes ? `<button id="ack-demo" class="new-change-banner">New changes (${t.unread_changes})</button>` : "&nbsp;"}`;
     if (t.unread_changes || t.can_edit === false) screen.prepend(controls);
     $("#trip-assistant").onclick = () => tripAssistant(t);
-    if ($("#ack-demo"))
-      $("#ack-demo").onclick = () =>
-        $("#change-history").scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-    if ($("#ack-visible"))
-      $("#ack-visible").onclick = async () => {
-        const b = $("#ack-visible");
-        b.disabled = true;
-        try {
-          await api(`/api/trips/${id}/acknowledge`, {
-            through: t.changes.find((x) => x.unreviewed).id,
-          });
-          await trip(id);
-          $("#notice").textContent = "Changes acknowledged.";
-        } catch (e) {
-          b.disabled = false;
-          $("#notice").textContent = e.message;
-        }
-      };
+    if ($("#ack-demo")) $("#ack-demo").onclick = () => reviewTripChanges(t);
     if (t.can_edit === false) {
       screen
         .querySelectorAll(
@@ -3263,13 +3261,15 @@ async function reviewTripChanges(t) {
   try {
     const fresh = await api(`/api/trips/${t.id}`),
       count = fresh.unread_changes || 0,
-      rows = count ? fresh.changes.slice(0, count) : fresh.changes;
-    const fields = `<p class="muted">${count ? `${count} unreviewed change${count === 1 ? "" : "s"}. Review the list before acknowledging.` : "All changes acknowledged. Earlier history is shown below."}</p>${rows.map((x) => `<div class="side-row ${count ? "unread-change" : ""}">${esc(x.detail)}<small>${esc(x.created)} UTC</small></div>`).join("") || '<p class="muted">No changes recorded.</p>'}`;
+      rows = count ? fresh.changes.filter((x) => x.unreviewed) : fresh.changes;
+    const fields = `<p class="muted">${count ? `${count} unreviewed change${count === 1 ? "" : "s"}. Review the list before acknowledging.` : "All changes acknowledged. Earlier history is shown below."}</p>${rows.map((x) => `<div class="side-row ${count ? "unread-change" : ""}">${esc(x.detail)}<small>${x.actor_email ? `${esc(x.actor_delegate ? `${personName(x.actor_delegate)} for ${personName(x.actor_email)}` : personName(x.actor_email))} · ` : ""}${esc(x.created)} UTC</small></div>`).join("") || '<p class="muted">No changes recorded.</p>'}`;
     modal(
       count ? "Review changes" : "Change history",
       fields,
       async () => {
-        await api(`/api/trips/${t.id}/acknowledge`, { through: rows[0].id });
+        await api(`/api/trips/${t.id}/acknowledge`, {
+          through: fresh.changes[0].id,
+        });
         await trip(t.id);
       },
       "Acknowledge reviewed changes",
