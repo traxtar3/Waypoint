@@ -1,0 +1,11 @@
+# Waypoint development instructions
+
+- The user has designated the existing multi-user Waypoint installation on port 8790 as the single interactive development environment. It may contain user-entered personal records; do not examine or export them as part of source preparation or automated tests.
+- Do not create another interactive demo, duplicate workspace, alternate account interface, or second live database merely to demonstrate a feature. Temporary databases for automated regression tests are normal and must not replace the interactive environment.
+- Preserve the existing Waypoint interface and data model. Treat the legacy single-user application as retired; do not maintain a separate product.
+- The intended deployment is behind an existing government portal. Portal authentication, directory services, model routing, storage, backups and deployment are deferred to the destination sysadmin. The current account chooser is only a development identity selector. Do not confuse it with production authentication.
+- State the actual implemented behavior and any material limitations before writing code for a proposed feature. Do not present a partial or simulated implementation as equivalent to the requested feature; do not introduce substitute UI or sample data without agreement. When the next action is implementation and within scope, proceed and verify.
+- Record product requirements independently of implementation status. Do not treat a requirement as complete unless the corresponding behavior has been verified. The user has marked delegation **KILLED** and chosen individual trip Editor and Read only grants instead. Do not reintroduce a coordinator role or named account scope unless explicitly requested.
+- Preserve applicable authorization and safety boundaries. If a requested capability cannot be implemented, explain the boundary directly rather than building an unrequested approximation.
+- Do not add fictional records to the interactive database unless the user explicitly asks. Regression tests may use existing generated civilian fixtures in temporary databases; do not run destructive fixtures against the interactive database.
+- Consult `README.md` and the current-state section of `docs/HANDOFF.md` before changing behavior. Historical checkpoints in the handoff are not the current specification.
