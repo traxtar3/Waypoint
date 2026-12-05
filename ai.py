@@ -30,7 +30,13 @@ APIS = ("ollama", "openai")
 TASKS = {
     "documents": {"label": "Document summaries", "needs": ("completion",)},
     "suggestions": {"label": "Preparation suggestions", "needs": ("completion",)},
+    "assistant": {"label": "Trip assistant", "needs": ("completion",)},
+    "agenda": {"label": "Agenda drafting", "needs": ("completion",)},
 }
+# Ollama's default context window is small and silently truncates long prompts, so
+# requests ask for a window sized to the prompt, within these bounds (in tokens).
+MIN_CONTEXT = 4096
+MAX_CONTEXT = int(os.environ.get("WAYPOINT_AI_MAX_CONTEXT", "32768"))
 MAX_REPLY = 4 * 1024 * 1024
 _cache = {}
 _cache_lock = threading.Lock()
@@ -258,6 +264,16 @@ def parse_json(text):
     return json.loads(text[start : end + 1])
 
 
+def context_size(messages, max_tokens):
+    """A context window (tokens) big enough for the prompt plus the reply."""
+    chars = sum(len(str(m.get("content", ""))) for m in messages)
+    needed = chars // 3 + max_tokens + 256  # ~3 characters per token, conservatively
+    size = MIN_CONTEXT
+    while size < needed and size < MAX_CONTEXT:
+        size *= 2
+    return min(size, MAX_CONTEXT)
+
+
 def chat(cfg, task, messages, *, json_mode=True, max_tokens=800):
     """Send a chat request for a task. Returns (reply_text, model_name)."""
     model = resolve(cfg, task)
@@ -266,7 +282,11 @@ def chat(cfg, task, messages, *, json_mode=True, max_tokens=800):
             "model": model,
             "stream": False,
             "messages": messages,
-            "options": {"temperature": 0, "num_predict": max_tokens},
+            "options": {
+                "temperature": 0,
+                "num_predict": max_tokens,
+                "num_ctx": context_size(messages, max_tokens),
+            },
         }
         if json_mode:
             payload["format"] = "json"

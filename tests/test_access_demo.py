@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import app
 import access_demo as access
-import demo_reference
 
 
 class AccessDemoTest(unittest.TestCase):
@@ -533,10 +532,6 @@ class AccessDemoTest(unittest.TestCase):
                 self.assertIsNone(
                     db.execute("SELECT id FROM events WHERE id=3").fetchone()
                 )
-                self.assertEqual(
-                    demo_reference.answer(db, 1, "When is working lunch?")["summary"],
-                    "",
-                )
                 with self.assertRaises(ValueError):
                     app.itinerary.event_action(db, trip, {"id": 3, "action": "restore"})
 
@@ -561,114 +556,6 @@ class AccessDemoTest(unittest.TestCase):
                 self.assertEqual(access.unread(db, 1, user), 0)
                 with self.assertRaises(ValueError):
                     access.acknowledge(db, 1, user, 999999)
-
-    def test_event_reference_and_reviewed_action(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(
-            app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
-            app.init()
-            with app.connect() as db:
-                result = demo_reference.answer(
-                    db,
-                    1,
-                    "For my conference opening, where did Avery Rowan earn a degree?",
-                )
-                self.assertIn("fictional Northport College", result["summary"])
-                self.assertEqual(result["source_kind"], "event attachment")
-                doc = result["matches"][0]
-                self.assertEqual(
-                    db.execute(
-                        "SELECT event_id FROM documents WHERE id=?",
-                        (doc["document_id"],),
-                    ).fetchone()[0],
-                    doc["event_id"],
-                )
-                self.assertEqual(
-                    demo_reference.answer(
-                        db, 999, "Where did Avery Rowan earn a degree?"
-                    )["summary"],
-                    "",
-                )
-                proposal = demo_reference.answer(
-                    db, 1, "Please make working lunch confirmed"
-                )["proposal"]
-                self.assertEqual(proposal["previous_status"], "Tentative")
-                self.assertEqual(
-                    db.execute(
-                        "SELECT status FROM events WHERE id=?", (proposal["event_id"],)
-                    ).fetchone()[0],
-                    "Tentative",
-                )
-                self.assertTrue(demo_reference.confirm_status(db, 1, proposal)["ok"])
-                self.assertEqual(
-                    db.execute(
-                        "SELECT status FROM events WHERE id=?", (proposal["event_id"],)
-                    ).fetchone()[0],
-                    "Confirmed",
-                )
-                with self.assertRaises(ValueError):
-                    demo_reference.confirm_status(db, 1, proposal)
-                with self.assertRaises(ValueError):
-                    demo_reference.confirm_status(
-                        db, 999, {**proposal, "previous_status": "Confirmed"}
-                    )
-
-    def test_fixture_agenda_questions_and_no_match(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(
-            app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
-            app.init()
-            with app.connect() as db, patch("intake.draft") as model:
-                r = demo_reference.answer(
-                    db, 1, "What time is hotel checkout on the 12th?"
-                )
-                self.assertIn("08:00–08:30", r["summary"])
-                self.assertEqual(len(r["agenda"]), 1)
-                self.assertEqual(r["matches"], [])
-                for q in (
-                    "What time is hotel checkout on the 11th?",
-                    "When is volunteer training?",
-                    "What is the weather?",
-                    "When is my flight?",
-                ):
-                    self.assertEqual(demo_reference.answer(db, 1, q)["summary"], "")
-                model.assert_not_called()
-                db.execute(
-                    "UPDATE events SET start='08:15' WHERE trip_id=1 AND title='Hotel check-out'"
-                )
-                self.assertEqual(
-                    demo_reference.answer(db, 1, "When is hotel checkout?")["summary"],
-                    "",
-                )
-
-    def test_reference_demo_grounding(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(
-            app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
-            app.init()
-            with app.connect() as db:
-                hits = demo_reference.search(db, 1, "accessibility volunteer training")
-                self.assertTrue(hits)
-                with patch(
-                    "intake.draft",
-                    return_value=(
-                        "Workshop",
-                        "Reference",
-                        "Review accessible participation.",
-                        "local-test",
-                    ),
-                ) as model:
-                    r = demo_reference.answer(db, 1, "accessibility volunteer training")
-                    self.assertEqual(r["model"], "local-test")
-                    self.assertTrue(r["matches"])
-                    source, instruction, _cfg = model.call_args.args
-                    self.assertNotIn("accessibility volunteer training", instruction)
-                    self.assertTrue(all(m["excerpt"] in source for m in hits))
-                with patch("intake.draft", side_effect=ValueError("unavailable")):
-                    self.assertEqual(
-                        demo_reference.answer(db, 1, "accessibility")["summary"], ""
-                    )
-                self.assertEqual(demo_reference.search(db, 1, "xyzzy"), [])
 
     def test_permissions_and_editors(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
@@ -805,7 +692,12 @@ class AccessDemoTest(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertEqual(len(detail["events"]), before)
             self.assertEqual(get("/api/trips/1/documents/1/source", admin)[0], 200)
-            self.assertEqual(post("reference-answer", {"query": "sample"}, admin), 200)
+            with patch(
+                "ai.chat", return_value=('{"answer": "Yes.", "sources": []}', "m")
+            ):
+                self.assertEqual(
+                    post("assistant", {"question": "Anything?"}, admin), 200
+                )
             self.assertEqual(
                 post(
                     "access",

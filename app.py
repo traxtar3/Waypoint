@@ -12,9 +12,10 @@ from urllib.parse import urlsplit, parse_qs
 import ai
 import itinerary
 import intake
-import fixture_agenda
+import agenda_draft
+import assistant
 import access_demo
-import demo_reference
+import sample_data
 import location_reference
 import book_export
 import importlib.util
@@ -134,7 +135,7 @@ def init():
             )
         itinerary.migrate(db)
         intake.migrate(db)
-        fixture_agenda.migrate(db)
+        agenda_draft.migrate(db)
         db.execute("UPDATE trips SET state='Planning' WHERE state='Approved'")
         if ACCESS_DEMO:
             access_demo.migrate(db)
@@ -236,9 +237,9 @@ def init():
                     "INSERT INTO demo_trip_grants VALUES(?,'casey@example.invalid','read',0)",
                     (tid,),
                 )
-                demo_reference.seed(db, tid)
+                sample_data.seed(db, tid)
         if ACCESS_DEMO:
-            demo_reference.seed_event_bio(db)
+            sample_data.seed_event_bio(db)
 
 
 def clean(value, limit=500):
@@ -375,7 +376,7 @@ def change_trip_lifecycle(db, trip, payload):
             ):
                 db.execute(f"DELETE FROM {table} WHERE trip_id=?", (tid,))
         db.execute(
-            "DELETE FROM fixture_agenda_imports WHERE document_id IN (SELECT id FROM documents WHERE trip_id=?) OR event_id IN (SELECT id FROM events WHERE trip_id=?)",
+            "DELETE FROM agenda_drafts WHERE trip_id=? OR document_id IN (SELECT id FROM documents WHERE trip_id=?)",
             (tid, tid),
         )
         for table in (
@@ -686,7 +687,6 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 5:
                     try:
                         doc = intake.get_doc(db, tid, did)
-                        doc["agenda_preview_supported"] = fixture_agenda.supported(doc)
                         return self.send(200, doc)
                     except ValueError:
                         return self.send(404, {"error": "Document not found"})
@@ -739,10 +739,6 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 ]
                 result["documents"] = intake.list_docs(db, t["id"])
-                for doc in result["documents"]:
-                    doc["agenda_review_complete"] = fixture_agenda.review_complete(
-                        db, doc
-                    )
                 result["proposals"] = intake.list_proposals(db, t["id"])
                 return self.send(200, result)
         files = {
@@ -823,25 +819,24 @@ class Handler(BaseHTTPRequestHandler):
                         rights = access_demo.rights(db, tid, user)
                         if not rights:
                             return self.send(404, {"error": "Trip not found"})
-                        if path == f"/api/trips/{tid}/reference-search":
+                        if path == f"/api/trips/{tid}/assistant":
+                            full_trip = db.execute(
+                                "SELECT * FROM trips WHERE id=? AND deleted_at IS NULL",
+                                (tid,),
+                            ).fetchone()
+                            if not full_trip:
+                                return self.send(404, {"error": "Trip not found"})
                             return self.send(
                                 200,
-                                {
-                                    "matches": demo_reference.search(
-                                        db, tid, p.get("query")
-                                    )
-                                },
+                                assistant.ask(
+                                    db,
+                                    full_trip,
+                                    p.get("question"),
+                                    p.get("history"),
+                                    access_demo.attendees(db, tid),
+                                    ai.config(db),
+                                ),
                             )
-                        if path == f"/api/trips/{tid}/reference-answer":
-                            return self.send(
-                                200, demo_reference.answer(db, tid, p.get("query"))
-                            )
-                        if path == f"/api/trips/{tid}/reference-confirm":
-                            if rights == "read":
-                                return self.send(403, {"error": "Read-only access"})
-                            result = demo_reference.confirm_status(db, tid, p)
-                            db.commit()
-                            return self.send(200, result)
                         if path == f"/api/trips/{tid}/acknowledge":
                             access_demo.acknowledge(db, tid, user, p.get("through"))
                             db.commit()
@@ -965,17 +960,22 @@ class Handler(BaseHTTPRequestHandler):
                         extracted = intake.refresh_extraction(db, tid, did)
                         db.commit()
                         return self.send(200, {"extracted": extracted})
-                    if parts[5] in {"fixture-preview", "fixture-import"}:
+                    if parts[5] in {"agenda-draft", "agenda-import"}:
                         full_trip = db.execute(
                             "SELECT * FROM trips WHERE id=?", (tid,)
                         ).fetchone()
-                        result = (
-                            fixture_agenda.preview(db, full_trip, did, TYPES)
-                            if parts[5] == "fixture-preview"
-                            else fixture_agenda.apply(
+                        if parts[5] == "agenda-import":
+                            result = agenda_draft.apply(
                                 db, full_trip, did, p.get("indices"), TYPES
                             )
-                        )
+                        else:
+                            if p.get("redo") is True or not agenda_draft.stored(
+                                db, tid, did
+                            ):
+                                agenda_draft.create(
+                                    db, full_trip, did, ai.config(db), TYPES
+                                )
+                            result = agenda_draft.review(db, full_trip, did, TYPES)
                         db.commit()
                         return self.send(200, result)
                     if parts[5] == "review":

@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import app
 import intake
-import fixture_agenda
 
 
 class IntakeTest(unittest.TestCase):
@@ -48,7 +47,7 @@ class IntakeTest(unittest.TestCase):
             "uncertain",
         )
 
-    def test_recognition_does_not_grant_agenda_import(self):
+    def test_recognition_keeps_document_pending(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(
             app, "DB", Path(temp) / "test.db"
         ):
@@ -67,7 +66,6 @@ class IntakeTest(unittest.TestCase):
                 )
                 doc = intake.get_doc(db, 1, did)
                 self.assertEqual(doc["recognition"]["category"], "Agenda")
-                self.assertFalse(fixture_agenda.supported(doc))
                 self.assertEqual(
                     db.execute(
                         "SELECT status FROM documents WHERE id=?", (did,)
@@ -93,128 +91,6 @@ class IntakeTest(unittest.TestCase):
                 intake.recognize_document(source, name),
                 {"category": category, "state": "recognized"},
             )
-
-    def test_new_fictional_workshop_review_partial_and_source_retention(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                tid = db.execute(
-                    "INSERT INTO trips(title,destination,start_date,end_date,state) VALUES('Fictional workshop','Example Town','2027-03-08','2027-03-09','Planning')"
-                ).lastrowid
-                trip = db.execute("SELECT * FROM trips WHERE id=?", (tid,)).fetchone()
-                f = (
-                    Path(__file__).resolve().parents[1]
-                    / "fixtures"
-                    / "faux-agenda-04-craft-workshop.txt"
-                )
-                raw = f.read_bytes()
-                payload = {
-                    "filename": f.name,
-                    "content": base64.b64encode(raw).decode(),
-                    "non_sensitive": True,
-                    "purpose": "plan",
-                }
-                did, duplicate = intake.upload(db, tid, payload)
-                self.assertFalse(duplicate)
-                preview = fixture_agenda.preview(db, trip, did, app.TYPES)
-                self.assertEqual(len(preview["rows"]), 3)
-                self.assertEqual(
-                    preview["unscheduled"], ["Optional supply exchange — time TBD"]
-                )
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM events WHERE trip_id=?", (tid,)
-                    ).fetchone()[0],
-                    0,
-                )
-                self.assertEqual(
-                    fixture_agenda.apply(db, trip, did, [0], app.TYPES)["added"], 1
-                )
-                self.assertFalse(
-                    fixture_agenda.review_complete(db, intake.get_doc(db, tid, did))
-                )
-                self.assertEqual(
-                    fixture_agenda.apply(db, trip, did, [0, 1, 2], app.TYPES)["added"],
-                    2,
-                )
-                self.assertTrue(
-                    fixture_agenda.review_complete(db, intake.get_doc(db, tid, did))
-                )
-                self.assertEqual(
-                    fixture_agenda.apply(db, trip, did, [0, 1, 2], app.TYPES)["added"],
-                    0,
-                )
-                self.assertEqual(intake.upload(db, tid, payload), (did, True))
-                self.assertEqual(
-                    db.execute(
-                        "SELECT original FROM documents WHERE id=?", (did,)
-                    ).fetchone()[0],
-                    raw,
-                )
-
-    def test_fictional_flight_confirmation_import(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                trip = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
-                f = (
-                    Path(__file__).resolve().parents[1]
-                    / "fixtures"
-                    / "faux-flight-confirmation.pdf"
-                )
-                did, _ = intake.upload(
-                    db,
-                    1,
-                    {
-                        "filename": f.name,
-                        "content": base64.b64encode(f.read_bytes()).decode(),
-                        "non_sensitive": True,
-                        "purpose": "plan",
-                    },
-                )
-                rows = fixture_agenda.preview(db, trip, did, app.TYPES)["rows"]
-                self.assertEqual(len(rows), 2)
-                outbound = rows[0]["event"]
-                self.assertEqual(outbound["kind"], "Flight")
-                self.assertEqual(outbound["end_day"], "2027-02-11")
-                self.assertEqual(outbound["confirmation_number"], "DEMO7A")
-                self.assertEqual(outbound["departure_terminal"], "A")
-                self.assertEqual(outbound["arrival_gate"], "2")
-                from datetime import datetime
-
-                self.assertEqual(
-                    (
-                        datetime.fromisoformat(outbound["end_utc"])
-                        - datetime.fromisoformat(outbound["start_utc"])
-                    ).total_seconds(),
-                    4 * 3600,
-                )
-                self.assertEqual(
-                    db.execute(
-                        "SELECT COUNT(*) FROM events WHERE trip_id=1 AND kind='Flight'"
-                    ).fetchone()[0],
-                    0,
-                )
-                self.assertEqual(
-                    fixture_agenda.apply(db, trip, did, [0, 1], app.TYPES)["added"], 2
-                )
-                self.assertTrue(
-                    fixture_agenda.review_complete(db, intake.get_doc(db, 1, did))
-                )
-                self.assertEqual(
-                    fixture_agenda.apply(db, trip, did, [0, 1], app.TYPES)["added"], 0
-                )
-                self.assertEqual(intake.get_doc(db, 1, did)["category"], "Reservation")
-                self.assertEqual(
-                    db.execute(
-                        "SELECT original FROM documents WHERE id=?", (did,)
-                    ).fetchone()[0],
-                    f.read_bytes(),
-                )
 
     def test_reupload_removed_document(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(
@@ -247,61 +123,6 @@ class IntakeTest(unittest.TestCase):
                     ).fetchone()[0],
                     1,
                 )
-
-    def test_fictional_agenda_review_and_import(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(
-            app, "DB", Path(temp) / "test.db"
-        ):
-            app.init()
-            with app.connect() as db:
-                tid = db.execute(
-                    "INSERT INTO trips(title,destination,start_date,end_date,state) VALUES('Fixture test','Fictional Northport','2027-03-08','2027-03-12','Planning')"
-                ).lastrowid
-                trip = db.execute("SELECT * FROM trips WHERE id=?", (tid,)).fetchone()
-                root = Path(__file__).resolve().parents[1] / "fixtures"
-                for filename, count in [
-                    ("faux-agenda-01-community-arts-forum.pdf", 7),
-                    ("faux-agenda-02-garden-symposium.pdf", 9),
-                ]:
-                    raw = (root / filename).read_bytes()
-                    did, _ = intake.upload(
-                        db,
-                        tid,
-                        {
-                            "filename": filename,
-                            "content": base64.b64encode(raw).decode(),
-                            "non_sensitive": True,
-                            "purpose": "plan",
-                        },
-                    )
-                    rows = fixture_agenda.preview(db, trip, did, app.TYPES)["rows"]
-                    self.assertEqual(len(rows), count)
-                    indices = [r["index"] for r in rows]
-                    self.assertEqual(
-                        fixture_agenda.apply(db, trip, did, indices, app.TYPES)[
-                            "added"
-                        ],
-                        count,
-                    )
-                    self.assertEqual(
-                        fixture_agenda.apply(db, trip, did, indices, app.TYPES)[
-                            "added"
-                        ],
-                        0,
-                    )
-                    self.assertEqual(intake.get_doc(db, tid, did)["status"], "Approved")
-                other, _ = intake.upload(
-                    db,
-                    tid,
-                    {
-                        "filename": "other.txt",
-                        "content": base64.b64encode(b"Other material").decode(),
-                        "non_sensitive": True,
-                        "purpose": "plan",
-                    },
-                )
-                with self.assertRaises(ValueError):
-                    fixture_agenda.preview(db, trip, other, app.TYPES)
 
     def test_pdf_fixture_extraction(self):
         root = Path(__file__).resolve().parents[1] / "fixtures"

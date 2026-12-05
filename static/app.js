@@ -1127,72 +1127,82 @@ function manageDemoAccess(t) {
     "Save access",
   );
 }
-function demoReferenceSearch(t) {
+let assistantHistory = { trip: null, turns: [] };
+function tripAssistant(t) {
+  if (assistantHistory.trip !== t.id)
+    assistantHistory = { trip: t.id, turns: [] };
   modal(
     "Trip assistant",
-    `<p class="muted">Ask about the fictional agenda or workshop references.</p>${field("query", "What would you like to know?")}<button type="button" id="run-reference-search" class="primary">Ask assistant</button><div id="reference-results" aria-live="polite"></div>`,
+    `<p class="muted">Ask about this trip's agenda, hotels, travelers and saved documents. Answers come from your local model and only use this trip's details.</p><div id="assistant-log" aria-live="polite"></div>${field("question", "Your question")}<div class="view-actions"><button type="button" id="assistant-ask" class="primary">Ask</button><button type="button" id="assistant-clear">New conversation</button></div>`,
     async () => {},
   );
   $('#form button[type="submit"]').hidden = true;
-  $("#form").elements.query.onkeydown = (e) => {
+  const log = $("#assistant-log"),
+    input = $("#form").elements.question,
+    ask = $("#assistant-ask");
+  const sourceButton = (src) =>
+    `<button type="button" class="source-link" data-kind="${esc(src.kind)}" data-id="${src.id}">${esc(src.kind === "document" ? "Document" : src.kind === "stay" ? "Hotel" : "Agenda")}: ${esc(src.title)}</button>`;
+  const render = () => {
+    log.innerHTML = assistantHistory.turns
+      .map(
+        (turn) =>
+          `<div class="assistant-turn"><p class="assistant-question">${esc(turn.question)}</p>${turn.pending ? '<p class="muted">Thinking… local models can take a little while.</p>' : turn.error ? `<p class="error">${esc(turn.error)}</p>` : `<p class="assistant-answer">${esc(turn.answer)}</p>${turn.sources.length ? `<div class="assistant-sources">${turn.sources.map(sourceButton).join("")}</div>` : ""}<small class="muted">${esc(turn.model)}</small>`}</div>`,
+      )
+      .join("");
+    log.querySelectorAll(".source-link").forEach((b) => {
+      const id = Number(b.dataset.id);
+      b.onclick = () => {
+        if (b.dataset.kind === "document") return openOriginalDocument(id);
+        const e =
+          b.dataset.kind === "stay"
+            ? active.events.find(
+                (x) =>
+                  x.reservation_id === id && x.reservation_role === "checkin",
+              )
+            : active.events.find((x) => x.id === id);
+        if (e) eventDetails(e.id);
+      };
+    });
+    log.scrollTop = log.scrollHeight;
+  };
+  render();
+  input.onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
-      $("#run-reference-search").click();
+      ask.click();
     }
   };
-  $("#run-reference-search").onclick = async () => {
-    const result = $("#reference-results");
+  $("#assistant-clear").onclick = () => {
+    assistantHistory.turns = [];
+    render();
+    input.focus();
+  };
+  ask.onclick = async () => {
+    const question = input.value.trim();
+    if (!question || ask.disabled) return;
+    const history = assistantHistory.turns
+      .filter((x) => x.answer)
+      .slice(-4)
+      .map((x) => ({ question: x.question, answer: x.answer }));
+    const turn = { question, pending: true };
+    assistantHistory.turns.push(turn);
+    input.value = "";
+    ask.disabled = true;
+    render();
     try {
-      result.textContent = "Checking the fictional agenda and references…";
-      const r = await api(`/api/trips/${t.id}/reference-answer`, {
-        query: $("#form").elements.query.value,
-      });
-      result.innerHTML = r.proposal
-        ? `<div class="proposal-evidence"><strong>Proposed change</strong><p>${esc(r.proposal.title)} · ${esc(r.proposal.previous_status)} → Confirmed</p>${r.proposal.previous_status === "Confirmed" ? "<p>Already confirmed.</p>" : t.can_edit !== false ? '<button type="button" id="confirm-assistant-change" class="primary">Confirm change</button>' : "<p>Read-only access.</p>"}</div>`
-        : r.agenda?.length
-          ? `<div class="proposal-evidence"><strong>From the trip agenda</strong><p>${esc(r.summary)}</p>${r.agenda.map((e) => `<button type="button" data-source-event="${e.event_id}">Open event: ${esc(e.title)}</button>`).join("")}</div>`
-          : r.matches.length
-            ? (r.summary
-                ? `<div class="proposal-evidence"><strong>${r.source_kind === "event attachment" ? "From event attachment" : "Local summary"}</strong><p>${esc(r.summary)}</p><small>${esc(r.model)}</small></div>`
-                : '<p class="muted">Local summary unavailable; matching excerpts follow.</p>') +
-              r.matches
-                .map(
-                  (m) =>
-                    `<div class="proposal-evidence"><p>${esc(m.excerpt)}</p><small>${esc(m.filename)}</small><button type="button" data-source-search="${m.document_id}">Open source</button></div>`,
-                )
-                .join("")
-            : '<p class="muted">No matching information in the available fictional agenda or references.</p>';
-      result
-        .querySelectorAll("[data-source-event]")
-        .forEach(
-          (b) =>
-            (b.onclick = () => eventDetails(Number(b.dataset.sourceEvent))),
-        );
-      result
-        .querySelectorAll("[data-source-search]")
-        .forEach(
-          (b) =>
-            (b.onclick = () =>
-              openOriginalDocument(Number(b.dataset.sourceSearch))),
-        );
-      const confirm = $("#confirm-assistant-change");
-      if (confirm)
-        confirm.onclick = async () => {
-          confirm.disabled = true;
-          try {
-            await api(`/api/trips/${t.id}/reference-confirm`, r.proposal);
-            await trip(t.id);
-            result.innerHTML =
-              '<p class="muted">✓ Change confirmed and saved.</p>';
-          } catch (err) {
-            confirm.disabled = false;
-            result.textContent = err.message;
-          }
-        };
-    } catch (e) {
-      result.textContent = e.message;
+      Object.assign(
+        turn,
+        await api(`/api/trips/${t.id}/assistant`, { question, history }),
+      );
+    } catch (err) {
+      turn.error = err.message;
     }
+    turn.pending = false;
+    ask.disabled = false;
+    if (dialog.open && $("#assistant-log")) render();
+    input.focus();
   };
+  input.focus();
 }
 async function demoBook(t, onBack = null) {
   let book;
@@ -2969,7 +2979,7 @@ function documentsPanel(t) {
   const pending = docs.filter((d) => d.status === "Pending"),
     saved = docs.filter((d) => d.status === "Approved");
   const card = (d) =>
-    `<article class="reservation-card"><div class="reservation-card-head"><h3>${esc(d.title || d.filename)}</h3></div><p class="muted">${esc(routeLabelDoc(d))}${d.title !== d.filename ? " · " + esc(d.filename) : ""}</p><div class="view-actions">${d.status === "Pending" ? `<button data-review-doc="${d.id}">Review</button>` : `<button data-open-original="${d.id}">Open</button>${d.purpose === "plan" && !d.agenda_review_complete ? `<button data-review-doc="${d.id}">Review agenda</button>` : ""}`}<button class="danger" data-remove-doc="${d.id}">Remove</button></div></article>`;
+    `<article class="reservation-card"><div class="reservation-card-head"><h3>${esc(d.title || d.filename)}</h3></div><p class="muted">${esc(routeLabelDoc(d))}${d.title !== d.filename ? " · " + esc(d.filename) : ""}</p><div class="view-actions">${d.status === "Pending" ? `<button data-review-doc="${d.id}">Review</button>` : `<button data-open-original="${d.id}">Open</button>${active.can_edit !== false ? `<button data-agenda-doc="${d.id}">Add to agenda</button>` : ""}`}<button class="danger" data-remove-doc="${d.id}">Remove</button></div></article>`;
   return `<div class="section-head"><h3>Trip documents</h3><button class="primary" id="upload-doc">+ Add document</button></div>${pending.length ? `<section class="document-group"><h3>Awaiting review</h3>${pending.map(card).join("")}</section>` : ""}${saved.length ? saved.map(card).join("") : '<p class="muted">No saved documents yet.</p>'}${preparationPanel(t)}<p class="muted" id="pdf-status"></p>`;
 }
 async function reviewDocument(did) {
@@ -2985,18 +2995,8 @@ async function reviewDocument(did) {
       await api(`/api/trips/${tid}/documents/${did}/extract`, {});
       d = await api(`/api/trips/${tid}/documents/${did}`);
     }
-    if (
-      d.purpose === "plan" &&
-      active.can_edit !== false &&
-      (d.agenda_preview_supported ??
-        [
-          "b8614de15559f085e1c617fa45d0faf8e448caab1c3fea3e004d2da07f5169f0",
-          "5568d8ecaee1242ccdfb34105e0bba6c172b102f2ca1bbe84c70be5d683812cb",
-          "67a83644fbc15d1f053690101412d748fbdf5b49b947acc9d43010eee867ad0b",
-          "0101c4101762d5d4c4a8f37de8059833310c025e5b9f7c653c2a5f8ae3533192",
-        ].includes(d.sha256))
-    )
-      return fixtureAgendaReview(tid, d);
+    if (d.purpose === "plan" && active.can_edit !== false)
+      return agendaReview(tid, d);
     const pending = d.status === "Pending" && active.can_edit !== false;
     const recognition = d.recognition;
     const recognized = recognition?.state === "recognized";
@@ -3010,7 +3010,7 @@ async function reviewDocument(did) {
     const source = `<pre class="document-source">${esc(d.source_text.slice(0, 15000) || d.extraction_note || "No text extracted.")}</pre><a class="map-link" href="/api/trips/${tid}/documents/${did}/source" download>Original file</a>`;
     modal(
       pending ? "Review document" : "Open document",
-      `<p class="muted">${esc(d.filename)} · ${esc(routeLabelDoc(d))}</p>${pending ? `<p class="muted">${esc(typeStatus)}</p>${field("category", "Document type", "select", category, docCategories)}` : ""}${d.purpose === "plan" && pending ? "<p>Agenda preview is not available for this document. You can save the source document.</p>" : ""}${d.instruction ? `<p>${esc(d.instruction)}</p>` : ""}${source}`,
+      `<p class="muted">${esc(d.filename)} · ${esc(routeLabelDoc(d))}</p>${pending ? `<p class="muted">${esc(typeStatus)}</p>${field("category", "Document type", "select", category, docCategories)}` : ""}${d.instruction ? `<p>${esc(d.instruction)}</p>` : ""}${source}`,
       async (data) => {
         await api(`/api/trips/${tid}/documents/${did}/review`, {
           action: "approve",
@@ -3025,34 +3025,131 @@ async function reviewDocument(did) {
     $("#notice").textContent = err.message;
   }
 }
-async function fixtureAgendaReview(tid, d) {
+async function agendaReview(tid, d, redo = false) {
   const path = `/api/trips/${tid}/documents/${d.id}`;
-  const preview = await api(path + "/fixture-preview", {});
-  const available = preview.rows.filter((r) => !r.existing);
   modal(
-    "Review proposed agenda items",
-    `<p class="muted">${esc(d.filename)} · Fictional demo</p>${preview.rows
-      .map((r) => {
-        const e = r.event;
-        return `<label class="attestation"><input type="checkbox" data-fixture-index="${r.index}" ${r.existing ? "disabled" : "checked"}><span><strong>${esc(e.title)}</strong><br>${e.kind === "Flight" ? esc(legDetails(e)) : esc(displayDate(e.day)) + " · " + esc(e.start) + "–" + esc(e.end)}<br><small>${e.kind === "Flight" ? esc(`Terminal ${e.departure_terminal} · Gate ${e.departure_gate} → Terminal ${e.arrival_terminal} · Gate ${e.arrival_gate} · Confirmation ${e.confirmation_number}`) : esc(e.location)}${r.existing ? " · Already added" : conflicting(e, active.events) ? " · Schedule overlap" : ""}</small></span></label>`;
-      })
-      .join(
-        "",
-      )}${preview.unscheduled.map((x) => `<p class="muted">${esc(x)} (not imported)</p>`).join("")}<details><summary>Original document</summary><pre class="document-source">${esc(d.source_text)}</pre><a href="${path}/source" download>Download PDF</a></details>`,
-    async () => {
-      const indices = [
-        ...$("#fields").querySelectorAll(
-          "[data-fixture-index]:checked:not(:disabled)",
-        ),
-      ].map((c) => Number(c.dataset.fixtureIndex));
-      await api(path + "/fixture-import", { indices });
-      agendaView = "list";
-      agendaDay = "all";
-      await trip(tid);
-    },
-    "Add selected to agenda",
+    "Add to agenda",
+    `<p class="muted">${esc(d.filename)}</p><p>Reading the document with your local model… this can take a minute or two for long documents.</p>`,
+    async () => {},
   );
-  if (!available.length) $('#form button[type="submit"]').hidden = true;
+  $('#form button[type="submit"]').hidden = true;
+  let draft;
+  try {
+    draft = await api(path + "/agenda-draft", { redo });
+  } catch (err) {
+    if (!dialog.open) return;
+    $("#fields").innerHTML =
+      `<p class="muted">${esc(d.filename)}</p><p class="error">${esc(err.message)}</p>${d.status === "Pending" ? '<button type="button" id="agenda-save-only">Save the document without agenda items</button>' : ""}`;
+    bindSaveOnly(tid, d);
+    return;
+  }
+  if (!dialog.open || $("#form-title").textContent !== "Add to agenda") return;
+  const when = (r) =>
+    r.kind === "Lodging"
+      ? `Check-in ${displayDate(r.day)} ${r.start || ""} · Check-out ${r.end_day ? displayDate(r.end_day) : "?"} ${r.end || ""}`
+      : r.day
+        ? `${displayDate(r.day)} · ${r.start || "?"}–${r.end_day && r.end_day !== r.day ? displayDate(r.end_day) + " " : ""}${r.end || "?"}`
+        : "No date";
+  const where = (r) =>
+    r.kind === "Flight"
+      ? [
+          [r.carrier, r.flight_number].filter(Boolean).join(" "),
+          [r.departure_airport || r.city, r.arrival_airport || r.arrival_city]
+            .filter(Boolean)
+            .join(" → "),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : [r.location, r.city].filter(Boolean).join(" · ");
+  const rows = draft.rows
+    .map((r) => {
+      const ok = !r.existing && !r.problems.length;
+      const notes = [
+        r.existing ? "Already on the agenda" : "",
+        ...r.problems,
+        ...r.warnings,
+        ...r.added_places.map((x) => "Adds destination: " + x),
+        r.confirmation_number ? "Confirmation " + r.confirmation_number : "",
+      ].filter(Boolean);
+      return `<label class="attestation"><input type="checkbox" data-draft-index="${r.index}" ${ok ? "checked" : "disabled"}><span><strong>${esc(r.title)}</strong> <span class="status">${esc(r.kind)}</span><br>${esc(when(r))}${where(r) ? "<br>" + esc(where(r)) : ""}${notes.length ? `<br><small>${notes.map(esc).join(" · ")}</small>` : ""}${!ok && !r.existing && r.day && !r.outside_trip ? `<br><button type="button" data-draft-edit="${r.index}">Edit and add</button>` : ""}</span></label>`;
+    })
+    .join("");
+  const usable = draft.rows.filter((r) => !r.existing && !r.problems.length);
+  $("#fields").innerHTML =
+    `<p class="muted">${esc(d.filename)} · Drafted by ${esc(draft.model)}. Check each item before adding it.</p>${draft.note ? `<p class="muted">${esc(draft.note)}</p>` : ""}${draft.rows.length && draft.rows.every((r) => r.outside_trip) ? "<p>Everything in this document falls outside this trip's dates. It may belong to another trip, or the trip dates may need extending.</p>" : ""}${rows || "<p>The model didn't find any dated items in this document.</p>"}${draft.skipped.length ? `<details><summary>Mentioned without a date (${draft.skipped.length})</summary><ul>${draft.skipped.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}<div class="view-actions"><button type="button" id="agenda-redo">Draft again</button>${d.status === "Pending" ? '<button type="button" id="agenda-save-only">Save document only</button>' : ""}</div><details><summary>Document text</summary><pre class="document-source">${esc((d.source_text || "").slice(0, 15000))}</pre></details>`;
+  submit = async () => {
+    const indices = [
+      ...$("#fields").querySelectorAll(
+        "[data-draft-index]:checked:not(:disabled)",
+      ),
+    ].map((c) => Number(c.dataset.draftIndex));
+    if (!indices.length) throw new Error("Select at least one item.");
+    const result = await api(path + "/agenda-import", { indices });
+    agendaView = "list";
+    agendaDay = "all";
+    await trip(tid);
+    $("#notice").textContent =
+      `Added ${result.added} item${result.added === 1 ? "" : "s"} to the agenda.` +
+      (result.failed.length ? " Not added: " + result.failed.join("; ") : "");
+  };
+  const button = $('#form button[type="submit"]');
+  button.textContent = "Add selected to agenda";
+  button.hidden = !usable.length;
+  $("#agenda-redo").onclick = () => agendaReview(tid, d, true);
+  bindSaveOnly(tid, d);
+  $("#fields")
+    .querySelectorAll("[data-draft-edit]")
+    .forEach((b) => {
+      b.onclick = (e) => {
+        e.preventDefault();
+        const r = draft.rows.find(
+          (x) => x.index === Number(b.dataset.draftEdit),
+        );
+        if (r.kind === "Lodging")
+          return hotelModal({
+            title: r.title,
+            location: r.location,
+            confirmation_number: r.confirmation_number,
+            checkin_day: r.day,
+            checkin_time: r.start,
+            checkout_day: r.end_day,
+            checkout_time: r.end,
+            notes: r.notes,
+          });
+        eventModal({
+          kind: r.kind || "Other",
+          manual: true,
+          title: r.title,
+          day: r.day,
+          start: r.start || "",
+          end_day: r.end_day || r.day,
+          end: r.end || "",
+          location: r.location,
+          notes: r.notes,
+          confirmation_number: r.confirmation_number,
+          carrier: r.carrier,
+          flight_number: r.flight_number,
+          departure_airport: r.departure_airport,
+          arrival_airport: r.arrival_airport,
+        });
+      };
+    });
+}
+function bindSaveOnly(tid, d) {
+  const b = $("#agenda-save-only");
+  if (!b) return;
+  b.onclick = async () => {
+    try {
+      await api(`/api/trips/${tid}/documents/${d.id}/review`, {
+        action: "approve",
+        category: d.category || "Other",
+      });
+      dialog.close();
+      await trip(tid);
+    } catch (err) {
+      $("#error").textContent = err.message;
+    }
+  };
 }
 async function trip(id, requestedMode = null) {
   if (!active || String(active.id) !== String(id)) {
@@ -3089,7 +3186,7 @@ function renderTrip() {
   const visibleDays = days.filter(
     (d) => agendaDay === "all" || agendaDay === d,
   );
-  screen.innerHTML = `<div class="hero"><div><div class="eyebrow">TRIP WORKSPACE${t.trip_reference ? ` · ${esc(t.trip_reference)}` : ""}</div><h1>${esc(t.title)}</h1><p>${esc(t.destination)} · ${dates(t.start_date, t.end_date)}</p><p>${esc(t.description)}</p></div><div class="trip-actions"><label>Trip status<select id="trip-status">${states.map((s) => `<option ${s === t.state ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label><div class="view-actions"><button id="undo" ${stackFor(id).length ? "" : "disabled"} title="Undo last saved agenda edit in this session">Undo last</button><button class="primary" id="add">+ Agenda item</button></div>${demoSession?.demo ? '<button id="reference-demo" class="trip-assistant-wide">Trip assistant</button>' : ""}</div></div>
+  screen.innerHTML = `<div class="hero"><div><div class="eyebrow">TRIP WORKSPACE${t.trip_reference ? ` · ${esc(t.trip_reference)}` : ""}</div><h1>${esc(t.title)}</h1><p>${esc(t.destination)} · ${dates(t.start_date, t.end_date)}</p><p>${esc(t.description)}</p></div><div class="trip-actions"><label>Trip status<select id="trip-status">${states.map((s) => `<option ${s === t.state ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label><div class="view-actions"><button id="undo" ${stackFor(id).length ? "" : "disabled"} title="Undo last saved agenda edit in this session">Undo last</button><button class="primary" id="add">+ Agenda item</button></div>${demoSession?.demo ? '<button id="trip-assistant" class="trip-assistant-wide">Trip assistant</button>' : ""}</div></div>
     <div class="destination-bar"><div><span class="eyebrow">DESTINATIONS</span><div class="destination-chips">${cities.map((d) => `<span class="destination-chip">${esc(d.name)}</span>`).join("") || '<span class="muted">No destinations added</span>'}</div></div><button id="add-city">+ Add city</button></div>
     <div class="layout ${agendaView === "calendar" ? "calendar-layout" : ""}"><div class="panel"><div class="section-head agenda-header"><h2>${agendaView === "reservations" ? "Reservations" : "Daily agenda"}</h2><div class="view-actions"><button id="list-view" class="${agendaView === "list" ? "selected" : ""}">List</button><button id="calendar-view" class="${agendaView === "calendar" ? "selected" : ""}">Calendar</button><button id="reservations-view" class="${agendaView === "reservations" ? "selected" : ""}">Reservations</button><button id="print">Trip book</button></div></div>${agendaView === "reservations" ? "" : `<div class="day-tabs" aria-label="Filter by date"><button data-day="all" class="${agendaDay === "all" ? "selected" : ""}">All days</button>${days.map((d) => `<button data-day="${esc(d)}" class="${agendaDay === d ? "selected" : ""}">${esc(dayLabel(d))}<small>${projected.filter((e) => e.day === d).length} items</small></button>`).join("")}</div><p class="muted">All times shown locally</p>`}
       ${agendaView === "reservations" ? reservationsPanel(t) : agendaView === "calendar" ? calendar(t, days, filtered) : renderAgendaList(t, visibleDays, filtered)}</div>
@@ -3301,6 +3398,19 @@ function renderTrip() {
     .forEach(
       (b) => (b.onclick = () => reviewDocument(Number(b.dataset.reviewDoc))),
     );
+  screen.querySelectorAll("[data-agenda-doc]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        try {
+          const d = await api(
+            `/api/trips/${active.id}/documents/${b.dataset.agendaDoc}`,
+          );
+          agendaReview(active.id, d);
+        } catch (err) {
+          $("#notice").textContent = err.message;
+        }
+      }),
+  );
   screen
     .querySelectorAll("[data-open-original]")
     .forEach(
@@ -3315,7 +3425,7 @@ function renderTrip() {
     controls.className = "view-actions demo-access-controls";
     controls.innerHTML = `${t.can_edit === false ? '<span class="muted">Read only</span>' : ""}${t.unread_changes ? `<button id="ack-demo" class="new-change-banner">New changes (${t.unread_changes})</button>` : "&nbsp;"}`;
     if (t.unread_changes || t.can_edit === false) screen.prepend(controls);
-    $("#reference-demo").onclick = () => demoReferenceSearch(t);
+    $("#trip-assistant").onclick = () => tripAssistant(t);
     if ($("#ack-demo"))
       $("#ack-demo").onclick = () =>
         $("#change-history").scrollIntoView({

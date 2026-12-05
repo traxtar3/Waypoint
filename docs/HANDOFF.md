@@ -4,7 +4,7 @@
 
 Waypoint is a trip planner for the user and their friends, running behind the group's Cloudflare Access portal. Earlier development wrongly assumed official or military travel, and that assumption added restrictions that are now being removed. Nothing in this project handles controlled or classified information.
 
-Verification at this checkpoint (roadmap step 4a): 56 automated Python tests pass (including AI-layer tests against a fake model server) and the JavaScript syntax check passes. Document summaries and preparation suggestions were run live against local Ollama (`qwen3.5:9b`). The user has previously validated the trip-book PDF preview and Word export.
+Verification at this checkpoint (roadmap steps 4b and 4c): 54 automated Python tests pass (AI features are tested against a fake model server; the sample-only tests were removed with the sample-only code) and the JavaScript syntax check passes. Run live against local Ollama (`qwen3.5:9b`): agenda drafting from a pasted itinerary (7 of 7 items: overnight flight, two hotels, meals and tours, about 30 seconds) and from a real airline receipt PDF (4 of 4 flights); trip-assistant answers with correct sources, including declining a question the trip details don't answer (about 1–3 seconds each). The review and assistant screens were checked in the browser. Earlier: document summaries and preparation suggestions run live; the user validated the trip-book PDF preview and Word export.
 
 ### Decisions
 
@@ -37,8 +37,8 @@ Verification at this checkpoint (roadmap step 4a): 56 automated Python tests pas
 | Trip book: PDF preview/print and Word export | Working for any trip the user can open |
 | Dashboard calendar | Working; shows trips the user owns or travels on (attendee), excluding deleted and cancelled |
 | Administrators | Full access to every trip (view, edit, share, delete, restore, permanently delete), including ownerless archives; "All trips" scope on the dashboard |
-| Trip assistant | Sample-only: answers only about built-in sample documents |
-| Agenda import from documents | Sample-only: recognizes only the bundled sample files |
+| Trip assistant | Working (needs a reachable model service): answers from the trip's agenda, hotel stays, travelers and saved (approved) documents, with links to the items used; keeps the last 4 exchanges as context; read only. Long documents are searched by keyword overlap and the best passages are sent (about 14,000 characters). |
+| Agenda drafting from documents | Working (needs a reachable model service): any document with text or pasted text → draft of flights, stays and activities → checked against trip dates, cities/time zones and existing items → only selected items are added. Drafts are stored per document ("Draft again" re-runs the model). Long documents are read in 8,000-character parts, up to 48,000 characters. Missing hotel times default to 15:00/11:00 and missing end times to one hour, with a visible warning. Cities resolve to trip destinations or the city catalog, using state/country when given; an unqualified name picks the most populous match (for example Melbourne, Australia) and the review shows which. |
 | Image reading (OCR/vision) | Not implemented |
 | Live flight lookup and status | Not implemented (the "Find flight" button reports it isn't configured) |
 | Address and place search | Not implemented; manual entry only |
@@ -52,6 +52,8 @@ Verification at this checkpoint (roadmap step 4a): 56 automated Python tests pas
 
 ### Restrictions left over from the official-travel assumption
 
+Removed in roadmap steps 4b–4c: the sample-only trip assistant (`demo_reference.py`) and agenda import (`fixture_agenda.py`), which accepted only hash-matched sample files (the cause of "can't import real documents"), their `fixture_agenda_imports` table (dropped at startup) and the old benchmark harness. Sample documents for a new database moved to `sample_data.py`.
+
 Removed in roadmap step 2:
 
 - The "personal civilian calendar" opt-in. The `trips.personal_civilian_calendar` column remains only so existing databases stay compatible; nothing reads or writes it.
@@ -63,10 +65,9 @@ Removed in roadmap step 2:
 
 Still to remove:
 
-1. The trip assistant (`demo_reference.py`) and agenda import (`fixture_agenda.py`) only work with hash-matched sample files. Replace in step 4.
-2. The app makes no external requests. Live data is step 5.
-3. Seeded fictional accounts (`*@example.invalid`, `*@demo.now`), the sample "Community arts conference" trip, and the development account chooser. Kept for development; replace during the move to the host server.
-4. "Talking point" and "Read-ahead" proposal types and document category: revisit what preparation suggestions should be for a friends' trip in step 4.
+1. The app makes no external requests. Live data is step 5.
+2. Seeded fictional accounts (`*@example.invalid`, `*@demo.now`), the sample "Community arts conference" trip, and the development account chooser. Kept for development; replace during the move to the host server.
+3. "Talking point" and "Read-ahead" proposal types and document category: revisit what preparation suggestions should be for a friends' trip in step 4.
 
 ## Roadmap (agreed order)
 
@@ -75,8 +76,8 @@ Still to remove:
 3. **Cloudflare Access identity:** deferred to the host server move (see below).
 4. **AI upgrade**, in parts:
    - 4a. **Model settings** (done): `ai.py` and the admin AI settings screen.
-   - 4b. A real trip assistant that answers from the trip's agenda and documents.
-   - 4c. AI-drafted agenda items from any document or pasted text, reviewed before saving.
+   - 4b. **Trip assistant** (done): `assistant.py`.
+   - 4c. **Agenda drafting** (done): `agenda_draft.py`.
    - 4d. Reading images (screenshots and photos of confirmations) with a vision model.
    - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
 5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
@@ -105,14 +106,14 @@ These notes are for whoever sets Waypoint up on the friend's server (person or a
 - **Server:** Python standard-library `ThreadingHTTPServer` (`app.py`), listening on 127.0.0.1 only. One SQLite file. Migrations are additive and run at startup (`init()`). There is no build step.
 - **Auth today:** `access_demo.py` keeps sessions in memory (restarting logs everyone out). The cookie is `waypoint_demo_session` (HttpOnly, SameSite=Strict). Write endpoints accept only JSON bodies.
 - **Frontend:** a single-page app in `static/app.js` that renders by assigning `innerHTML` built from template strings (escaped with `esc()`). Uses the browser History API for back/forward.
-- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `preparation_proposals`, `settings`. Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`. Sample-only: `fixture_agenda_imports`.
+- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `preparation_proposals`, `settings`. Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`. AI drafts: `agenda_drafts` (one stored draft per document).
 - **Time handling:** events store local date and time plus an IANA zone per endpoint. UTC instants are derived, never guessed: non-existent DST times are rejected and repeated hours require choosing an occurrence.
 
 ### API routes
 
 GET: `/api/health`, `/api/zones`, `/api/session`, `/api/trips`, `/api/trips/{id}`, `/api/personal-calendar`, `/api/trips/{id}/personal-book[.docx]`, `/api/trips/{id}/documents/{doc}[/source|/view]`.
 
-POST: `/api/demo-session`, `/api/admin/users`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `travelers` (legacy), `reference-search`, `reference-answer`, `reference-confirm`, `documents/{doc}/{analyze|extract|review|suggest|proposals|remove|restore|fixture-preview|fixture-import}`, and `proposals/{id}/review`.
+POST: `/api/demo-session`, `/api/admin/users`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `travelers` (legacy), `assistant`, `documents/{doc}/{analyze|extract|review|suggest|proposals|remove|restore|agenda-draft|agenda-import}`, and `proposals/{id}/review`.
 
 ## History (condensed)
 

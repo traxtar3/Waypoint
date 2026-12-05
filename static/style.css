@@ -3217,3 +3217,36 @@ body.light .event-status-toggle.cancelled {
   font-size: 12px;
   color: var(--muted);
 }
+#assistant-log {
+  max-height: 50vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.assistant-turn {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.assistant-question {
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.assistant-answer {
+  white-space: pre-wrap;
+  margin: 0 0 6px;
+}
+.assistant-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.assistant-sources .source-link {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.error {
+  color: #d9534f;
+}

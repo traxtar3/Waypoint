@@ -276,7 +276,7 @@ def document_lifecycle(db, tid, did, action):
             "DELETE FROM preparation_proposals WHERE trip_id=? AND document_id=?",
             (tid, did),
         )
-        db.execute("DELETE FROM fixture_agenda_imports WHERE document_id=?", (did,))
+        db.execute("DELETE FROM agenda_drafts WHERE document_id=?", (did,))
         db.execute("DELETE FROM documents WHERE trip_id=? AND id=?", (tid, did))
         detail = "File permanently deleted"
     elif action == "restore" and row["deleted_at"]:

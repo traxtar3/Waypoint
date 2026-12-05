@@ -72,7 +72,11 @@ class FakeModelServer:
                         return self.reply_json(
                             501, {"error": "structured output is unavailable"}
                         )
-                    content = json.dumps(server.reply)
+                    content = (
+                        server.reply
+                        if isinstance(server.reply, str)
+                        else json.dumps(server.reply)
+                    )
                     if server.reject_json_mode:
                         content = "```json\n" + content + "\n```"
                     return self.reply_json(200, {"message": {"content": content}})
@@ -145,9 +149,7 @@ class AITest(unittest.TestCase):
         )
         self.assertEqual(models[2]["capabilities"], ["embedding"])
         self.assertEqual(ai.resolve(cfg, "documents"), "big-text:70b")
-        self.assertEqual(
-            ai.plan(cfg), {"documents": "big-text:70b", "suggestions": "big-text:70b"}
-        )
+        self.assertEqual(ai.plan(cfg), {task: "big-text:70b" for task in ai.TASKS})
 
     def test_auto_reports_when_nothing_can_do_the_task(self):
         self.server.tags = [self.server.tags[2]]
@@ -176,6 +178,10 @@ class AITest(unittest.TestCase):
         self.assertEqual(body["format"], "json")
         self.assertIs(body["think"], False)
         self.assertEqual(body["options"]["num_predict"], 123)
+        self.assertEqual(body["options"]["num_ctx"], ai.MIN_CONTEXT)
+        big = [{"role": "user", "content": "x" * 40_000}]
+        self.assertEqual(ai.context_size(big, 1000), 16384)
+        self.assertEqual(ai.context_size(big * 10, 1000), ai.MAX_CONTEXT)
         # Non-thinking models don't get the think flag.
         ai.chat(
             self.cfg(default_model="small-vision:3b"),
@@ -273,7 +279,8 @@ class AITest(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertNotIn("api_key", data["config"])
             self.assertEqual(
-                [t["key"] for t in data["tasks"]], ["documents", "suggestions"]
+                [t["key"] for t in data["tasks"]],
+                ["documents", "suggestions", "assistant", "agenda"],
             )
 
             settings = {
@@ -312,7 +319,12 @@ class AITest(unittest.TestCase):
             self.assertEqual(len(data["models"]), 3)
             self.assertEqual(
                 data["plan"],
-                {"documents": "big-text:70b", "suggestions": "small-vision:3b"},
+                {
+                    "documents": "big-text:70b",
+                    "suggestions": "small-vision:3b",
+                    "assistant": "big-text:70b",
+                    "agenda": "big-text:70b",
+                },
             )
             code, data = call(
                 "/api/admin/ai/models", admin, {"url": "http://127.0.0.1:9"}

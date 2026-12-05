@@ -78,12 +78,6 @@ def event_action(db, trip, p):
             + ")",
             (tid, *params),
         )
-        db.execute(
-            "DELETE FROM fixture_agenda_imports WHERE event_id IN (SELECT id FROM events WHERE "
-            + where
-            + ")",
-            params,
-        )
         db.execute("DELETE FROM events WHERE " + where, params)
         if sid:
             db.execute("DELETE FROM hotel_stays WHERE id=? AND trip_id=?", (sid, tid))

@@ -25,6 +25,7 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 | `WAYPOINT_MODEL` | Default model name, or `auto` | `auto` |
 | `WAYPOINT_AI_AUTO_MODEL` | Model name to send for "auto" when the host has a model router (for example `auto`) | none |
 | `WAYPOINT_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
+| `WAYPOINT_AI_MAX_CONTEXT` | Largest context window (tokens) to request from Ollama; requests are sized to the prompt | `32768` |
 | `WAYPOINT_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
 | `WAYPOINT_ADDRESS_DATA` | Address reference CSV | sample file in `fixtures/` |
 
@@ -55,9 +56,11 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 - **People:** trip owners share with individual Editor or Read only access. Admins have full access to every trip and can add, deactivate, remove, promote and demote users. Each person can mark changes as reviewed.
 - **Calendar:** a month view of the trips you own or are traveling on.
 - **Documents:** upload TXT, MD, EML, PDF or images, or paste text. Originals are kept, text is extracted, and the local AI can draft a title, type and summary for review.
+- **Agenda from documents:** the local AI reads any document or pasted text (confirmations, itineraries, notes) and drafts flights, hotel stays and activities. Each item is checked against the trip (dates, cities and time zones, duplicates) and only the ones you select are added. New cities are added as destinations from the city catalog.
+- **Trip assistant:** ask questions about a trip; the local AI answers from the trip's agenda, hotel stays, travelers and saved documents, and links to the items it used. It only reads; it never changes the trip.
 - **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), the trip assistant and document-to-agenda import only work with built-in sample files, photos aren't read by AI, and there are no live flight or address lookups. See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), photos and scanned PDFs aren't read by AI, and there are no live flight or address lookups. See `docs/HANDOFF.md`.
 
 ## Project layout
 
@@ -68,9 +71,11 @@ Known gaps (being worked on): no real portal sign-in yet (a development account 
 | `itinerary.py` | Destinations, time-zone math, agenda items, hotel stays |
 | `ai.py` | Model service settings, model discovery and selection (including auto), chat calls |
 | `intake.py` | Document upload, text extraction, AI drafts, preparation suggestions |
+| `agenda_draft.py` | AI-drafted agenda items from documents: draft, check against the trip, import |
+| `assistant.py` | Trip assistant: builds the trip context, asks the model, checks citations |
 | `book_export.py` | Word (.docx) trip-book export |
 | `location_reference.py` | Offline city/address autocomplete |
-| `demo_reference.py`, `fixture_agenda.py` | Sample-only assistant and agenda import (to be replaced) |
+| `sample_data.py` | Sample documents for the sample trip in a brand-new development database |
 | `seed_*.py`, `fixtures/` | Sample data generators, for tests only |
 | `static/` | Single-page frontend (`index.html`, `app.js`, `style.css`) |
 | `tests/` | Automated tests |
