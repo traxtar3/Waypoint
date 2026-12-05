@@ -47,11 +47,12 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 
 - **Trips:** create and edit trips, set status (Proposed, Planning, Ready, In progress, Complete, Cancelled), and filter the dashboard. Each trip gets a unique six-character reference code. Deleted trips can be restored for 180 days.
 - **Itinerary:** multiple destinations with automatic time zones, flights with separate departure and arrival dates and zones, linked hotel check-in/check-out, plus restaurants, tours, car rentals and other events. List, calendar (drag to move or resize) and reservations views, overlap warnings, and change history.
-- **People:** trip owners share with individual Editor or Read only access. Admins can add, deactivate, remove, promote and demote users. Each person can mark changes as reviewed.
+- **People:** trip owners share with individual Editor or Read only access. Admins have full access to every trip and can add, deactivate, remove, promote and demote users. Each person can mark changes as reviewed.
+- **Calendar:** a month view of the trips you own or are traveling on.
 - **Documents:** upload TXT, MD, EML, PDF or images, or paste text. Originals are kept, text is extracted, and the local AI can draft a title, type and summary for review.
-- **Trip book:** printable PDF preview and Word export with selectable sections.
+- **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), admins can't yet see trip details, the trip assistant and document-to-agenda import only work with built-in sample files, the calendar and trip book only include trips marked "personal civilian", photos aren't read by AI, and there are no live flight or address lookups. See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), the trip assistant and document-to-agenda import only work with built-in sample files, photos aren't read by AI, and there are no live flight or address lookups. See `docs/HANDOFF.md`.
 
 ## Project layout
 

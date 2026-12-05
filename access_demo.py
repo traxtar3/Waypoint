@@ -1,4 +1,8 @@
-"""Isolated fictional-account permission demonstration; not production authentication."""
+"""Accounts, sessions, trip ownership and sharing.
+
+The cookie-based account chooser is a development stand-in until Cloudflare Access
+identity is wired in.
+"""
 
 import secrets
 import re
@@ -46,7 +50,7 @@ def migrate(db):
 
 def account(db, email):
     if not isinstance(email, str):
-        raise ValueError("Choose a fictional account")
+        raise ValueError("Choose an account")
     row = db.execute(
         "SELECT * FROM demo_users WHERE email=?", (email.strip().lower(),)
     ).fetchone()
@@ -172,7 +176,7 @@ def manage_user(db, actor, p):
                     (tid, target),
                 )
                 db.execute(
-                    "UPDATE trips SET auto_archive_after_end=1,personal_civilian_calendar=0 WHERE id=? AND deleted_at IS NULL",
+                    "UPDATE trips SET auto_archive_after_end=1 WHERE id=? AND deleted_at IS NULL",
                     (tid,),
                 )
                 detail = "Ownership transferred to an existing traveler after account removal"
@@ -224,16 +228,28 @@ def owner(db, tid):
 
 
 def rights(db, tid, user):
-    own = owner(db, tid)
-    if not own or not user:
+    """Return 'owner', 'admin', 'edit', 'read' or None for this user and trip.
+
+    Administrators have full access to every trip, including ownerless archives.
+    """
+    if not user:
         return None
-    if own == user["email"]:
+    own = owner(db, tid)
+    if own and own == user["email"]:
         return "owner"
+    if user["role"] == "admin":
+        exists = db.execute("SELECT 1 FROM trips WHERE id=?", (tid,)).fetchone()
+        return "admin" if exists else None
+    if not own:
+        return None
     row = db.execute(
         "SELECT permission,attendee FROM demo_trip_grants WHERE trip_id=? AND email=?",
         (tid, user["email"]),
     ).fetchone()
     return ("edit" if row["attendee"] else row["permission"]) if row else None
+
+
+FULL_ACCESS = ("owner", "admin")
 
 
 def assign(db, tid, user, email):
@@ -244,8 +260,8 @@ def assign(db, tid, user, email):
 
 
 def grant(db, tid, user, email, permission, attendee=False):
-    if rights(db, tid, user) != "owner":
-        raise ValueError("Only the trip owner can change access")
+    if rights(db, tid, user) not in FULL_ACCESS:
+        raise ValueError("Only the trip owner or an administrator can change access")
     target = account(db, email)["email"]
     if target == owner(db, tid):
         raise ValueError("Owner already has full access")
@@ -271,9 +287,10 @@ def info(db, tid, user):
     return {
         "owner_email": owner(db, tid),
         "attendee": bool(attendee and attendee[0]),
-        "can_edit": r in ("owner", "edit"),
-        "can_manage_access": r == "owner",
-        "can_delete": r in ("owner", "edit") or user["role"] == "admin",
+        "shared_with_me": attendee is not None,
+        "can_edit": r in ("owner", "admin", "edit"),
+        "can_manage_access": r in FULL_ACCESS,
+        "can_delete": r in ("owner", "admin", "edit"),
         "access": r,
     }
 

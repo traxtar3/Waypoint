@@ -1,4 +1,4 @@
-"""Waypoint local-only prototype. No external services or TARS dependencies."""
+"""Waypoint HTTP server: database setup and migrations, API routes and retention."""
 
 import json
 import os
@@ -110,6 +110,7 @@ def init():
             db.execute(
                 "ALTER TABLE trips ADD COLUMN auto_archive_after_end INTEGER NOT NULL DEFAULT 0"
             )
+        # Retired column: kept so existing databases stay compatible; no longer read.
         if "personal_civilian_calendar" not in {
             r["name"] for r in db.execute("PRAGMA table_info(trips)")
         }:
@@ -552,44 +553,30 @@ class Handler(BaseHTTPRequestHandler):
                 if ACCESS_DEMO:
                     user = access_demo.current(db, self.headers)
                     if not user:
-                        return self.send(
-                            401, {"error": "Select a fictional demo account"}
-                        )
+                        return self.send(401, {"error": "Sign in required"})
                     rows = [
                         {**r, **access_demo.info(db, r["id"], user)}
                         for r in rows
                         if access_demo.rights(db, r["id"], user)
                     ]
                 return self.send(200, rows)
-        if path == "/api/admin/trips" and ACCESS_DEMO:
-            with connect() as db:
-                user = access_demo.current(db, self.headers)
-                if not user or user["role"] != "admin":
-                    return self.send(403, {"error": "Administrator required"})
-                return self.send(
-                    200,
-                    [
-                        dict(r)
-                        for r in db.execute(
-                            "SELECT t.id, t.trip_reference, o.email AS owner_email, t.deleted_at IS NOT NULL AS deleted FROM trips t LEFT JOIN demo_trip_owners o ON t.id=o.trip_id WHERE o.trip_id IS NOT NULL OR t.deleted_at IS NOT NULL ORDER BY t.id"
-                        )
-                    ],
-                )
         if path == "/api/personal-calendar" and ACCESS_DEMO:
+            # The signed-in user's own travel: trips they own or attend.
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 if not user:
-                    return self.send(401, {"error": "Select a profile"})
+                    return self.send(401, {"error": "Sign in required"})
                 return self.send(
                     200,
                     [
                         dict(r)
                         for r in db.execute(
-                            """SELECT t.id,t.title,t.start_date,t.end_date
-                    FROM trips t JOIN demo_trip_owners o ON o.trip_id=t.id
-                    WHERE o.email=? AND t.personal_civilian_calendar=1 AND t.deleted_at IS NULL AND t.state<>'Cancelled'
+                            """SELECT t.id,t.title,t.start_date,t.end_date FROM trips t
+                    WHERE t.deleted_at IS NULL AND t.state<>'Cancelled' AND (
+                      EXISTS(SELECT 1 FROM demo_trip_owners o WHERE o.trip_id=t.id AND o.email=?)
+                      OR EXISTS(SELECT 1 FROM demo_trip_grants g WHERE g.trip_id=t.id AND g.email=? AND g.attendee=1))
                     ORDER BY t.start_date,t.id""",
-                            (user["email"],),
+                            (user["email"], user["email"]),
                         )
                     ],
                 )
@@ -598,15 +585,14 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 if not user:
-                    return self.send(401, {"error": "Select a profile"})
+                    return self.send(401, {"error": "Sign in required"})
                 tid = int(book_route[1])
                 record = db.execute(
                     """SELECT t.id,t.trip_reference,t.title,t.destination,t.start_date,t.end_date,t.description
-                    FROM trips t JOIN demo_trip_owners o ON o.trip_id=t.id
-                    WHERE t.id=? AND o.email=? AND t.personal_civilian_calendar=1 AND t.deleted_at IS NULL""",
-                    (tid, user["email"]),
+                    FROM trips t WHERE t.id=? AND t.deleted_at IS NULL""",
+                    (tid,),
                 ).fetchone()
-                if not record:
+                if not record or not access_demo.rights(db, tid, user):
                     return self.send(
                         404, {"error": "Trip book is unavailable for this record"}
                     )
@@ -787,9 +773,7 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     user = access_demo.current(db, self.headers)
                     if not user:
-                        return self.send(
-                            401, {"error": "Select a fictional demo account"}
-                        )
+                        return self.send(401, {"error": "Sign in required"})
                     if path == "/api/admin/users":
                         if user["role"] != "admin":
                             return self.send(403, {"error": "Administrator required"})
@@ -801,22 +785,8 @@ class Handler(BaseHTTPRequestHandler):
                     if match:
                         tid = int(match[1])
                         rights = access_demo.rights(db, tid, user)
-                        admin_delete = (
-                            user["role"] == "admin"
-                            and path == f"/api/trips/{tid}/lifecycle"
-                            and p.get("action") == "delete"
-                        )
-                        if not rights and not admin_delete:
-                            return self.send(
-                                403 if user["role"] == "admin" else 404,
-                                {
-                                    "error": (
-                                        "Trip access is restricted"
-                                        if user["role"] == "admin"
-                                        else "Trip not found"
-                                    )
-                                },
-                            )
+                        if not rights:
+                            return self.send(404, {"error": "Trip not found"})
                         if path == f"/api/trips/{tid}/reference-search":
                             return self.send(
                                 200,
@@ -841,10 +811,12 @@ class Handler(BaseHTTPRequestHandler):
                             db.commit()
                             return self.send(200, {"ok": True})
                         if path == f"/api/trips/{tid}/access":
-                            if rights != "owner":
+                            if rights not in access_demo.FULL_ACCESS:
                                 return self.send(
                                     403,
-                                    {"error": "Only the trip owner can change access"},
+                                    {
+                                        "error": "Only the trip owner or an administrator can change access"
+                                    },
                                 )
                             access_demo.grant(
                                 db,
@@ -856,7 +828,7 @@ class Handler(BaseHTTPRequestHandler):
                             )
                             db.commit()
                             return self.send(200, {"ok": True})
-                        if rights == "read" and not admin_delete:
+                        if rights == "read":
                             return self.send(403, {"error": "Read-only access"})
                 if path == "/api/location-reference":
                     return self.send(
@@ -899,13 +871,6 @@ class Handler(BaseHTTPRequestHandler):
                     ).lastrowid
                     if ACCESS_DEMO:
                         access_demo.assign(db, tid, user, p.get("owner_email"))
-                        personal = p.get("personal_civilian_calendar", False)
-                        if type(personal) is not bool:
-                            raise ValueError("Invalid personal calendar option")
-                        db.execute(
-                            "UPDATE trips SET personal_civilian_calendar=? WHERE id=?",
-                            (int(personal), tid),
-                        )
                     if destinations:
                         for d in destinations:
                             itinerary.add_destination(db, tid, d)
@@ -1012,12 +977,13 @@ class Handler(BaseHTTPRequestHandler):
                         if (
                             ACCESS_DEMO
                             and p.get("action") == "purge"
-                            and access_demo.rights(db, tid, user) != "owner"
+                            and access_demo.rights(db, tid, user)
+                            not in access_demo.FULL_ACCESS
                         ):
                             return self.send(
                                 403,
                                 {
-                                    "error": "Only the owner can permanently delete a trip"
+                                    "error": "Only the owner or an administrator can permanently delete a trip"
                                 },
                             )
                         change_trip_lifecycle(db, trip, p)
@@ -1028,21 +994,6 @@ class Handler(BaseHTTPRequestHandler):
                             409, {"error": "Restore the trip before editing it"}
                         )
                     if parts[3] == "edit":
-                        if ACCESS_DEMO and "personal_civilian_calendar" in p:
-                            if access_demo.rights(db, tid, user) != "owner":
-                                return self.send(
-                                    403,
-                                    {
-                                        "error": "Only the owner can select personal civilian calendar inclusion"
-                                    },
-                                )
-                            personal = p["personal_civilian_calendar"]
-                            if type(personal) is not bool:
-                                raise ValueError("Invalid personal calendar option")
-                            db.execute(
-                                "UPDATE trips SET personal_civilian_calendar=? WHERE id=?",
-                                (int(personal), tid),
-                            )
                         edit_trip(db, trip, p)
                         db.commit()
                         return self.send(200, {"ok": True})
@@ -1085,9 +1036,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(200, {"ok": True})
                     if parts[3] == "travelers":
                         if ACCESS_DEMO:
-                            raise ValueError(
-                                "Use Share / access to assign fictional attendees by email"
-                            )
+                            raise ValueError("Use Share to add travelers by email")
                         name, role = clean(p["name"]), clean(p["role"])
                         if not name or not role:
                             raise ValueError("Name and role required")

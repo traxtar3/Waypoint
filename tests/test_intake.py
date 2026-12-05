@@ -553,7 +553,8 @@ class IntakeTest(unittest.TestCase):
                 "non_sensitive": True,
             }
             path = "/api/trips/1/documents"
-            self.assertEqual(post(path, {**payload, "non_sensitive": False})[0], 400)
+            # No sensitivity attestation is required.
+            del payload["non_sensitive"]
             code, r = post(path, payload)
             self.assertEqual(code, 201)
             did = r["id"]

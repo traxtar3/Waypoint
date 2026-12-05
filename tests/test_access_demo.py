@@ -13,7 +13,7 @@ import demo_reference
 
 
 class AccessDemoTest(unittest.TestCase):
-    def test_personal_calendar_requires_owner_opt_in(self):
+    def test_calendar_and_trip_book_follow_trip_access(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
         ), patch.object(app, "ACCESS_DEMO", True):
@@ -22,7 +22,10 @@ class AccessDemoTest(unittest.TestCase):
                 owner, alex = access.login(db, "alex@example.invalid")
                 editor, casey = access.login(db, "casey@example.invalid")
                 admin, _ = access.login(db, "admin@example.invalid")
+                reader, jordan = access.login(db, "jordan@example.invalid")
+                outsider, _ = access.login(db, "park@demo.now")
                 access.grant(db, 1, alex, casey["email"], "edit", True)
+                access.grant(db, 1, alex, jordan["email"], "read")
 
             def request(path, token, p=None):
                 result = []
@@ -41,29 +44,19 @@ class AccessDemoTest(unittest.TestCase):
                 return result[0]
 
             path = "/api/personal-calendar"
-            self.assertEqual(request(path, owner), (200, []))
-            edit = {
-                "title": "Community arts conference",
-                "destination": "Sample City",
-                "start_date": "2027-02-10",
-                "end_date": "2027-02-12",
-                "state": "Planning",
-                "personal_civilian_calendar": True,
-            }
-            self.assertEqual(request("/api/trips/1/edit", editor, edit)[0], 403)
-            self.assertEqual(request("/api/trips/1/edit", owner, edit)[0], 200)
-            self.assertEqual(
-                request(path, owner)[1],
-                [
-                    {
-                        "id": 1,
-                        "title": "Community arts conference",
-                        "start_date": "2027-02-10",
-                        "end_date": "2027-02-12",
-                    }
-                ],
-            )
-            self.assertEqual(request(path, editor), (200, []))
+            trip = [
+                {
+                    "id": 1,
+                    "title": "Community arts conference",
+                    "start_date": "2027-02-10",
+                    "end_date": "2027-02-12",
+                }
+            ]
+            # Owners and attending travelers see the trip with no opt-in.
+            self.assertEqual(request(path, owner), (200, trip))
+            self.assertEqual(request(path, editor), (200, trip))
+            # Read-only viewers and admins aren't traveling on it.
+            self.assertEqual(request(path, reader), (200, []))
             self.assertEqual(request(path, admin), (200, []))
             book = "/api/trips/1/personal-book"
             code, data = request(book, owner)
@@ -71,8 +64,9 @@ class AccessDemoTest(unittest.TestCase):
             self.assertEqual(data["title"], "Community arts conference")
             self.assertEqual(len(data["agenda"]), 4)
             self.assertNotIn("documents", data)
-            self.assertEqual(request(book, editor)[0], 404)
-            self.assertEqual(request(book, admin)[0], 404)
+            for token in (editor, reader, admin):
+                self.assertEqual(request(book, token)[0], 200)
+            self.assertEqual(request(book, outsider)[0], 404)
             word = book + ".docx?sections=cover,agenda"
             code, content = request(word, owner)
             self.assertEqual(code, 200)
@@ -89,17 +83,13 @@ class AccessDemoTest(unittest.TestCase):
                 self.assertIn("Community arts conference", text)
                 self.assertNotIn("Trip overview", text)
                 self.assertEqual(len(document.findall(".//w:tbl", ns)), 1)
-            self.assertEqual(request(word, editor)[0], 404)
-            self.assertEqual(request(word, admin)[0], 404)
+            self.assertEqual(request(word, reader)[0], 200)
+            self.assertEqual(request(word, outsider)[0], 404)
             self.assertEqual(request(book + ".docx?sections=invalid", owner)[0], 400)
-            self.assertEqual(
-                request(
-                    "/api/trips/1/edit",
-                    owner,
-                    {**edit, "personal_civilian_calendar": False},
-                )[0],
-                200,
-            )
+            with app.connect() as db:
+                trip_row = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
+                app.change_trip_lifecycle(db, trip_row, {"action": "delete"})
+                db.commit()
             self.assertEqual(request(path, owner), (200, []))
             self.assertEqual(request(book, owner)[0], 404)
 
@@ -693,9 +683,10 @@ class AccessDemoTest(unittest.TestCase):
                 self.assertEqual(access.rights(db, 1, alex), "owner")
                 self.assertEqual(access.rights(db, 1, casey), "read")
                 self.assertIsNone(access.rights(db, 1, jordan))
-                self.assertIsNone(access.rights(db, 1, admin))
+                self.assertEqual(access.rights(db, 1, admin), "admin")
+                self.assertIsNone(access.rights(db, 999, admin))
                 self.assertTrue(access.info(db, 1, admin)["can_delete"])
-                self.assertFalse(access.info(db, 1, admin)["can_edit"])
+                self.assertTrue(access.info(db, 1, admin)["can_edit"])
                 access.grant(db, 1, alex, casey["email"], "read", True)
                 self.assertEqual(access.rights(db, 1, casey), "edit")
                 with self.assertRaises(ValueError):
@@ -765,7 +756,7 @@ class AccessDemoTest(unittest.TestCase):
                 self.assertEqual(t["title"], p["title"])
                 self.assertEqual(t["end_date"], p["end_date"])
 
-    def test_admin_can_delete_but_not_edit_other_owners_trip(self):
+    def test_admin_has_full_access_to_other_owners_trip(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
         ), patch.object(app, "ACCESS_DEMO", True):
@@ -804,59 +795,56 @@ class AccessDemoTest(unittest.TestCase):
                 app.Handler.do_GET(h)
                 return result[0]
 
-            self.assertEqual(get("/api/trips", admin), (200, []))
-            reference = get("/api/trips/1", owner)[1]["trip_reference"]
-            self.assertEqual(
-                get("/api/admin/trips", admin),
-                (
-                    200,
-                    [
-                        {
-                            "id": 1,
-                            "trip_reference": reference,
-                            "owner_email": "alex@example.invalid",
-                            "deleted": 0,
-                        }
-                    ],
-                ),
-            )
-            self.assertEqual(get("/api/admin/trips", viewer)[0], 403)
-            self.assertEqual(get("/api/trips/1", admin)[0], 404)
-            self.assertEqual(get("/api/trips/1/documents/1/source", admin)[0], 404)
-            self.assertEqual(post("reference-answer", {"query": "sample"}, admin), 403)
-            self.assertEqual(post("edit", {}, admin), 403)
-            self.assertEqual(post("events", {}, admin), 403)
+            trips = get("/api/trips", admin)[1]
+            self.assertEqual([t["id"] for t in trips], [1])
+            self.assertEqual(trips[0]["access"], "admin")
+            self.assertTrue(trips[0]["can_edit"] and trips[0]["can_manage_access"])
+            self.assertFalse(trips[0]["shared_with_me"])
+            self.assertEqual(get("/api/admin/trips", admin)[0], 404)
+            code, detail = get("/api/trips/1", admin)
+            self.assertEqual(code, 200)
+            self.assertEqual(len(detail["events"]), before)
+            self.assertEqual(get("/api/trips/1/documents/1/source", admin)[0], 200)
+            self.assertEqual(post("reference-answer", {"query": "sample"}, admin), 200)
             self.assertEqual(
                 post(
                     "access",
                     {"email": "casey@example.invalid", "permission": "edit"},
                     admin,
                 ),
-                403,
+                200,
             )
             self.assertEqual(
-                post("lifecycle", {"action": "status", "state": "Cancelled"}, admin),
-                403,
+                post("lifecycle", {"action": "status", "state": "Ready"}, admin),
+                200,
+            )
+            # Read-only members still can't delete.
+            self.assertEqual(
+                post(
+                    "access",
+                    {"email": "casey@example.invalid", "permission": "read"},
+                    admin,
+                ),
+                200,
             )
             self.assertEqual(post("lifecycle", {"action": "delete"}, viewer), 403)
             self.assertEqual(post("lifecycle", {"action": "delete"}, admin), 200)
-            self.assertEqual(
-                post("lifecycle", {"action": "purge", "confirmation": "DELETE"}, admin),
-                403,
-            )
             with app.connect() as db:
                 self.assertTrue(
                     db.execute("SELECT deleted_at FROM trips WHERE id=1").fetchone()[0]
                 )
-                self.assertEqual(
-                    db.execute(
-                        "SELECT count(*) FROM events WHERE trip_id=1"
-                    ).fetchone()[0],
-                    before,
+            self.assertEqual(post("lifecycle", {"action": "restore"}, admin), 200)
+            self.assertEqual(post("lifecycle", {"action": "delete"}, owner), 200)
+            self.assertEqual(
+                post("lifecycle", {"action": "purge", "confirmation": "DELETE"}, admin),
+                200,
+            )
+            with app.connect() as db:
+                self.assertIsNone(
+                    db.execute("SELECT 1 FROM trips WHERE id=1").fetchone()
                 )
-            self.assertEqual(post("lifecycle", {"action": "restore"}, owner), 200)
 
-    def test_admin_promotion_via_api_does_not_grant_trip_read_access(self):
+    def test_admin_promotion_grants_full_trip_access(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
         ), patch.object(app, "ACCESS_DEMO", True):
@@ -886,7 +874,7 @@ class AccessDemoTest(unittest.TestCase):
             with app.connect() as db:
                 promoted = access.account(db, "jordan@example.invalid")
                 self.assertEqual(promoted["role"], "admin")
-                self.assertIsNone(access.rights(db, 1, promoted))
+                self.assertEqual(access.rights(db, 1, promoted), "admin")
             self.assertEqual(post(admin, "demote", "jordan@example.invalid"), 200)
             self.assertEqual(post(admin, "demote", "admin@example.invalid"), 400)
 

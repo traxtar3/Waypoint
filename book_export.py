@@ -1,4 +1,4 @@
-"""Native Word rendering for the existing owner-selected personal trip book."""
+"""Native Word (.docx) rendering of a trip book."""
 
 from datetime import date
 from io import BytesIO
@@ -84,7 +84,13 @@ def table(rows, widths):
 
 
 def date_label(value):
-    return date.fromisoformat(value).strftime("%d %b %y")
+    d = date.fromisoformat(value)
+    return f"{d:%b} {d.day}, {d.year}"
+
+
+def long_date_label(value):
+    d = date.fromisoformat(value)
+    return f"{d:%A}, {d:%B} {d.day}, {d.year}"
 
 
 def word_book(book, selected):
@@ -149,7 +155,7 @@ def word_book(book, selected):
                 last = event["day"]
                 rows.append(
                     table_row(
-                        (date.fromisoformat(last).strftime("%A, %d %B %Y"),),
+                        (long_date_label(last),),
                         widths,
                         day=True,
                     )

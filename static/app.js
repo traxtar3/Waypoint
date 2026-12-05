@@ -172,10 +172,10 @@ function displayDate(day) {
   const d = tripDate(day);
   return Number.isNaN(+d)
     ? String(day || "")
-    : new Intl.DateTimeFormat("en-GB", {
-        day: "2-digit",
+    : new Intl.DateTimeFormat("en-US", {
+        day: "numeric",
         month: "short",
-        year: "2-digit",
+        year: "numeric",
         timeZone: "UTC",
       }).format(d);
 }
@@ -666,8 +666,6 @@ function mapLink(address) {
 function newTrip(existing = {}) {
   const editing = !!existing.id,
     legacy = editing && !(existing.destinations || []).length;
-  const canSelectPersonal =
-    demoSession?.demo && (!editing || existing.can_manage_access);
   modal(
     editing ? "Edit trip" : "Create trip",
     field("title", "Trip name", "text", existing.title) +
@@ -686,16 +684,10 @@ function newTrip(existing = {}) {
         "textarea",
         existing.description,
       ) +
-      (canSelectPersonal
-        ? `<label class="attestation"><input name="personal_civilian_calendar" type="checkbox" ${existing.personal_civilian_calendar ? "checked" : ""}> Include in my personal civilian travel calendar (non-official trips only)</label>`
-        : "") +
       (editing
         ? '<p class="muted">Changing trip dates does not move existing agenda items. Adjust conflicting items first.</p>'
         : ""),
     async (data) => {
-      if (canSelectPersonal)
-        data.personal_civilian_calendar =
-          $("#form").elements.personal_civilian_calendar.checked;
       await requireMulti();
       data.destinations = [
         ...$("#destination-inputs").querySelectorAll(".destination-row"),
@@ -811,7 +803,7 @@ async function selectDemoUser(email) {
   demoScope = "mine";
   await dashboard("trips");
 }
-// Fictional account display-name preferences.
+// Per-browser display-name preferences.
 function loadPreviewPreferences(key, valid) {
   try {
     const rows = JSON.parse(localStorage.getItem(key) || "[]");
@@ -959,7 +951,7 @@ function manageUsers() {
           const u = members.find((x) => x.email === b.dataset.userPromote);
           modal(
             "Promote administrator",
-            `<p>Grant administration and deletion-only oversight to <strong>${esc(previewName(u))}</strong>?</p>`,
+            `<p>Make <strong>${esc(previewName(u))}</strong> an administrator? Administrators can see and manage every trip and all users.</p>`,
             async () => update("promote", u.email),
             "Promote",
           );
@@ -967,7 +959,7 @@ function manageUsers() {
     );
 }
 function accountHome() {
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Choose account</h1>${demoSession.user ? '<button id="account-back">Back to dashboard</button>' : ""}</div><p class="muted">Fictional demonstration accounts · not production authentication.</p><div class="grid demo-account-grid">${(demoSession.users || []).map((u) => `<button type="button" class="card demo-account-card" data-account="${esc(u.email)}"><strong>${esc(previewName(u))}</strong><span>${esc(u.email)}</span><small>${esc(u.role)}${u.email === demoSession.user?.email ? " · Current account" : ""}</small></button>`).join("")}</div>`;
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Choose account</h1>${demoSession.user ? '<button id="account-back">Back to dashboard</button>' : ""}</div><p class="muted">Development sign-in · will be replaced by Cloudflare Access.</p><div class="grid demo-account-grid">${(demoSession.users || []).map((u) => `<button type="button" class="card demo-account-card" data-account="${esc(u.email)}"><strong>${esc(previewName(u))}</strong><span>${esc(u.email)}</span><small>${esc(u.role)}${u.email === demoSession.user?.email ? " · Current account" : ""}</small></button>`).join("")}</div>`;
   screen
     .querySelectorAll("[data-account]")
     .forEach(
@@ -1240,7 +1232,7 @@ async function dashboardCalendar() {
       }
       return `<div class="dashboard-month-week" data-calendar-lanes="${Math.max(1, lanes.length)}">${days.map((d) => (d ? `<div class="dashboard-month-cell"><span>${d.day}</span></div>` : '<div class="dashboard-month-cell outside"></div>')).join("")}${ribbons.join("")}</div>`;
     }).join("");
-    popup.innerHTML = `<div class="modal-head"><h2>Travel calendar</h2><button type="button" data-calendar-close>Close</button></div>${records.length ? "" : '<p class="muted">No personal civilian trips selected. Use Edit trip to include one in your calendar.</p>'}<div class="dashboard-calendar-toolbar"><button type="button" data-calendar-prev aria-label="Previous month">‹</button><strong>${esc(title)}</strong><button type="button" data-calendar-next aria-label="Next month">›</button></div><div class="dashboard-month-grid">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<div class="dashboard-month-weekday">${d}</div>`).join("")}${weeks}</div>`;
+    popup.innerHTML = `<div class="modal-head"><h2>Travel calendar</h2><button type="button" data-calendar-close>Close</button></div>${records.length ? "" : '<p class="muted">No trips that you own or are traveling on.</p>'}<div class="dashboard-calendar-toolbar"><button type="button" data-calendar-prev aria-label="Previous month">‹</button><strong>${esc(title)}</strong><button type="button" data-calendar-next aria-label="Next month">›</button></div><div class="dashboard-month-grid">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<div class="dashboard-month-weekday">${d}</div>`).join("")}${weeks}</div>`;
     popup.querySelectorAll("[data-calendar-lanes]").forEach((week) => {
       week.style.gridTemplateRows = `28px repeat(${week.dataset.calendarLanes}, minmax(26px,auto))`;
     });
@@ -1314,42 +1306,29 @@ async function dashboard(page = "home") {
   if (demoScope === "all" && demoSession.user?.role !== "admin")
     demoScope = "mine";
   const adminScope = demoSession.user?.role === "admin" && demoScope === "all";
-  const accessible = await api("/api/trips");
-  const authorized = new Map(accessible.map((t) => [t.id, t]));
-  const list = adminScope
-    ? (await api("/api/admin/trips")).map((t) => ({
-        ...t,
-        summary: authorized.get(t.id),
-      }))
-    : accessible;
-  const filters = adminScope
-    ? ["All trips", "Deleted trips"]
-    : ["Active", "All trips", ...states, "Deleted trips"];
-  if (adminScope && !filters.includes(dashboardFilter))
-    dashboardFilter = "All trips";
-  const visible = adminScope
-    ? list.filter((t) =>
-        dashboardFilter === "Deleted trips" ? !!t.deleted : !t.deleted,
-      )
-    : list
-        .filter(
-          (t) =>
-            !demoSession.demo ||
-            (demoScope === "all" && demoSession.user.role === "admin") ||
-            (demoScope === "mine"
-              ? t.owner_email === demoSession.user.email || t.attendee
-              : t.owner_email !== demoSession.user.email && !t.attendee),
-        )
-        .filter((t) =>
-          dashboardFilter === "Deleted trips"
-            ? !!t.deleted_at
-            : !t.deleted_at &&
-              (dashboardFilter === "All trips" ||
-                (dashboardFilter === "Active"
-                  ? !["Complete", "Cancelled"].includes(t.state)
-                  : t.state === dashboardFilter)),
-        );
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => (adminScope ? `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${t.deleted ? "Deleted" : t.summary ? esc(t.summary.state) : "Restricted"}</span><h2>${t.summary ? esc(t.summary.title) : `Trip ${esc(t.trip_reference || `#${t.id}`)}`}</h2><p class="muted">${esc(t.owner_email || "Owner removed")}</p>${t.summary ? `<div class="trip-destination">${esc(t.summary.destination)}</div><p class="trip-dates">${esc(formatTripDates(t.summary))}</p>` : `<p class="muted">Details unavailable in administrative scope.</p>`}<div class="tile-actions">${t.deleted ? "" : `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>`}${t.summary && t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>` : `<article class="card trip-tile"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`)).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
+  const list = await api("/api/trips");
+  const filters = ["Active", "All trips", ...states, "Deleted trips"];
+  const visible = list
+    .filter(
+      (t) =>
+        !demoSession.demo ||
+        adminScope ||
+        (demoScope === "mine"
+          ? t.owner_email === demoSession.user.email || t.attendee
+          : t.owner_email !== demoSession.user.email &&
+            !t.attendee &&
+            t.shared_with_me),
+    )
+    .filter((t) =>
+      dashboardFilter === "Deleted trips"
+        ? !!t.deleted_at
+        : !t.deleted_at &&
+          (dashboardFilter === "All trips" ||
+            (dashboardFilter === "Active"
+              ? !["Complete", "Cancelled"].includes(t.state)
+              : t.state === dashboardFilter)),
+    );
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2>${demoSession.demo && demoScope !== "mine" ? `<p class="muted">${esc(t.owner_email || "Owner removed")}</p>` : ""}<div class="trip-destination">${esc(t.destination)}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
   if ($("#manage-users")) $("#manage-users").onclick = manageUsers;
   if ($("#demo-scope"))
     $("#demo-scope").onchange = (e) => {
@@ -2160,7 +2139,7 @@ function attachEventDocument(e) {
   let queue;
   modal(
     "Attach documents",
-    `<button type="button" id="back-event-detail">Back to event</button><p>Attach to <strong>${esc(e.title)}</strong></p>${fileQueueFields()}${uploadAttestation()}`,
+    `<button type="button" id="back-event-detail">Back to event</button><p>Attach to <strong>${esc(e.title)}</strong></p>${fileQueueFields()}`,
     async () => {
       await requireIntake();
       const files = queue.files();
@@ -2700,8 +2679,7 @@ function uploadDocument(dropped) {
     fileQueueFields() +
       field("pasted_text", "Paste email or other text", "textarea") +
       '<label>Destination<select name="purpose" id="intake-purpose"><option value="plan" selected>Review for Agenda</option><option value="trip">Save to trip documents</option></select></label>' +
-      field("instruction", "Instructions (optional)", "textarea") +
-      uploadAttestation(),
+      field("instruction", "Instructions (optional)", "textarea"),
     async (data) => {
       await requireIntake();
       let files = queue.files();
@@ -2742,9 +2720,6 @@ function uploadDocument(dropped) {
     $('#form button[type="submit"]').textContent =
       e.target.value === "plan" ? "Review for Agenda" : "Save documents";
   };
-}
-function uploadAttestation() {
-  return '<label class="attestation compact-attestation"><input type="checkbox" id="non-sensitive" required> Approved non-sensitive material only.</label>';
 }
 function fileQueueFields() {
   return '<div class="upload-drop" id="modal-drop"><strong>Drop files here</strong><label class="file-picker">Choose files<input id="document-file" type="file" multiple accept=".txt,.md,.eml,.pdf,.png,.jpg,.jpeg,.webp"></label><small>Up to 5 MB per file</small></div><div id="selected-files" class="selected-files"></div>';
@@ -2812,7 +2787,6 @@ async function submitFiles(tid, files, options) {
       const r = await api(`/api/trips/${tid}/documents`, {
         filename: f.name,
         content: toBase64(bytes),
-        non_sensitive: $("#non-sensitive").checked,
         store_now: true,
         ...options,
       });
@@ -2851,10 +2825,10 @@ function routeLabelDoc(d) {
   return d.purpose === "plan"
     ? "Plan change review"
     : d.purpose === "engagement"
-      ? "Engagement reference · " +
+      ? "Attached to " +
         ((active.events || []).find((e) => e.id === d.event_id)?.title ||
-          "Engagement")
-      : "Trip repository";
+          "agenda item")
+      : "Trip documents";
 }
 async function docLifecycle(did, action) {
   const h = await api("/api/health");
