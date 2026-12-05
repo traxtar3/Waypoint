@@ -958,6 +958,114 @@ function manageUsers() {
         }),
     );
 }
+// Administrator settings for the model service and per-task model choice.
+async function aiSettings() {
+  let settings;
+  try {
+    settings = await api("/api/admin/ai");
+  } catch (err) {
+    $("#notice").textContent = err.message;
+    return;
+  }
+  const cfg = settings.config;
+  let models = [];
+  const option = (value, label, selected) =>
+    `<option value="${esc(value)}" ${value === selected ? "selected" : ""}>${esc(label)}</option>`;
+  const modelLabel = (m) =>
+    [
+      m.name,
+      m.size,
+      (m.capabilities || []).includes("vision") ? "reads images" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const chatModels = () =>
+    models.filter(
+      (m) => !m.capabilities || m.capabilities.includes("completion"),
+    );
+  const modelOptions = (selected) => {
+    const list = chatModels();
+    const missing =
+      selected && selected !== "auto" && !list.some((m) => m.name === selected)
+        ? option(selected, selected + " (not found)", selected)
+        : "";
+    return (
+      list.map((m) => option(m.name, modelLabel(m), selected)).join("") +
+      missing
+    );
+  };
+  const selects = () => {
+    $("#ai-default-model").innerHTML =
+      option("auto", "Auto", cfg.default_model) +
+      modelOptions(cfg.default_model);
+    for (const task of settings.tasks) {
+      const current = cfg.models[task.key] || "";
+      $(`[data-ai-task="${task.key}"]`).innerHTML =
+        option("", "Same as default", current) +
+        option("auto", "Auto", current) +
+        modelOptions(current);
+    }
+  };
+  const formValues = () => {
+    const f = $("#form").elements;
+    const values = {
+      api: f.ai_api.value,
+      url: f.ai_url.value,
+      api_key: f.ai_key.value,
+      auto_model: f.ai_auto.value,
+      default_model: f.ai_default.value,
+      timeout: Number(f.ai_timeout.value),
+      models: {},
+    };
+    if (f.ai_clear_key?.checked) values.clear_api_key = true;
+    for (const task of settings.tasks)
+      values.models[task.key] = $(`[data-ai-task="${task.key}"]`).value;
+    return values;
+  };
+  const check = async () => {
+    const status = $("#ai-status");
+    status.textContent = "Checking connection…";
+    status.classList.remove("conflict");
+    // Keep what the admin picked while the lists are rebuilt.
+    Object.assign(cfg, formValues());
+    const r = await api("/api/admin/ai/models", formValues()).catch((e) => ({
+      ok: false,
+      error: e.message,
+    }));
+    if (!r.ok) {
+      models = [];
+      status.textContent = r.error;
+      status.classList.add("conflict");
+    } else {
+      models = r.models;
+      status.textContent =
+        `Connected · ${chatModels().length} chat model${chatModels().length === 1 ? "" : "s"} available. Right now: ` +
+        settings.tasks.map((t) => `${t.label} → ${r.plan[t.key]}`).join("; ");
+    }
+    selects();
+  };
+  modal(
+    "AI settings",
+    `<p class="muted">Choose the model service and which model each task uses. <strong>Auto</strong> sends the router name below if you set one, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task.</p>
+    <label>Model service<select name="ai_api">${option("ollama", "Ollama", cfg.api)}${option("openai", "OpenAI-compatible (routers, vLLM, LM Studio…)", cfg.api)}</select></label>
+    <label>Address<input name="ai_url" value="${esc(cfg.url)}" placeholder="http://127.0.0.1:11434" autocomplete="off"></label>
+    <label>API key<input name="ai_key" type="password" autocomplete="new-password" placeholder="${cfg.api_key_set ? "Saved · leave blank to keep" : "Optional"}"></label>
+    ${cfg.api_key_set ? '<label class="attestation"><input type="checkbox" name="ai_clear_key"> Remove the saved key</label>' : ""}
+    <label>Router name for Auto (optional)<input name="ai_auto" value="${esc(cfg.auto_model)}" placeholder="for example: auto" autocomplete="off"></label>
+    <label>Default model<select name="ai_default" id="ai-default-model"></select></label>
+    ${settings.tasks.map((t) => `<label>${esc(t.label)}<select data-ai-task="${esc(t.key)}"></select></label>`).join("")}
+    <label>Timeout (seconds)<input name="ai_timeout" type="number" min="5" max="900" value="${esc(cfg.timeout)}"></label>
+    <div class="view-actions"><button type="button" id="ai-check">Check connection</button></div>
+    <p id="ai-status" class="muted" role="status"></p>`,
+    async () => {
+      const saved = await api("/api/admin/ai", formValues());
+      Object.assign(cfg, saved.config);
+    },
+  );
+  selects();
+  $("#ai-check").onclick = check;
+  check();
+}
 function accountHome() {
   screen.innerHTML = `<div class="dashboard-toolbar"><h1>Choose account</h1>${demoSession.user ? '<button id="account-back">Back to dashboard</button>' : ""}</div><p class="muted">Development sign-in · will be replaced by Cloudflare Access.</p><div class="grid demo-account-grid">${(demoSession.users || []).map((u) => `<button type="button" class="card demo-account-card" data-account="${esc(u.email)}"><strong>${esc(previewName(u))}</strong><span>${esc(u.email)}</span><small>${esc(u.role)}${u.email === demoSession.user?.email ? " · Current account" : ""}</small></button>`).join("")}</div>`;
   screen
@@ -1328,8 +1436,9 @@ async function dashboard(page = "home") {
               ? !["Complete", "Cancelled"].includes(t.state)
               : t.state === dashboardFilter)),
     );
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
   if ($("#manage-users")) $("#manage-users").onclick = manageUsers;
+  if ($("#ai-settings")) $("#ai-settings").onclick = aiSettings;
   if ($("#demo-scope"))
     $("#demo-scope").onchange = (e) => {
       const value = e.target.value;

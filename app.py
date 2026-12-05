@@ -9,6 +9,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
+import ai
 import itinerary
 import intake
 import fixture_agenda
@@ -468,6 +469,14 @@ def apply_existing_retention(db):
     }
 
 
+def ai_settings(cfg):
+    """AI settings for the admin console; never includes the API key."""
+    return {
+        "config": ai.public(cfg),
+        "tasks": [{"key": k, "label": v["label"]} for k, v in ai.TASKS.items()],
+    }
+
+
 class RetentionServer(ThreadingHTTPServer):
     next_retention_check = 0
 
@@ -560,6 +569,12 @@ class Handler(BaseHTTPRequestHandler):
                         if access_demo.rights(db, r["id"], user)
                     ]
                 return self.send(200, rows)
+        if path == "/api/admin/ai" and ACCESS_DEMO:
+            with connect() as db:
+                user = access_demo.current(db, self.headers)
+                if not user or user["role"] != "admin":
+                    return self.send(403, {"error": "Administrator required"})
+                return self.send(200, ai_settings(ai.config(db)))
         if path == "/api/personal-calendar" and ACCESS_DEMO:
             # The signed-in user's own travel: trips they own or attend.
             with connect() as db:
@@ -774,6 +789,27 @@ class Handler(BaseHTTPRequestHandler):
                     user = access_demo.current(db, self.headers)
                     if not user:
                         return self.send(401, {"error": "Sign in required"})
+                    if path in ("/api/admin/ai", "/api/admin/ai/models"):
+                        if user["role"] != "admin":
+                            return self.send(403, {"error": "Administrator required"})
+                        if path == "/api/admin/ai":
+                            cfg = ai.save(db, p)
+                            db.commit()
+                            return self.send(200, ai_settings(cfg))
+                        # Check a connection with unsaved settings (falls back to saved key).
+                        saved = ai.config(db)
+                        trial = {**saved, **p}
+                        if not trial.get("api_key"):
+                            trial["api_key"] = saved["api_key"]
+                        trial.pop("clear_api_key", None)
+                        try:
+                            trial = ai.validate(trial)
+                            models = ai.list_models(trial, fresh=True)
+                        except ValueError as exc:
+                            return self.send(200, {"ok": False, "error": str(exc)})
+                        return self.send(
+                            200, {"ok": True, "models": models, "plan": ai.plan(trial)}
+                        )
                     if path == "/api/admin/users":
                         if user["role"] != "admin":
                             return self.send(403, {"error": "Administrator required"})
@@ -919,10 +955,8 @@ class Handler(BaseHTTPRequestHandler):
                         doc = intake.get_doc(db, tid, did)
                         if doc["status"] != "Pending":
                             raise ValueError("Only pending documents can be analyzed")
-                        values = (
-                            intake.draft(doc["source_text"], doc["instruction"])
-                            if doc["instruction"]
-                            else intake.draft(doc["source_text"])
+                        values = intake.draft(
+                            doc["source_text"], doc["instruction"], ai.config(db)
                         )
                         intake.save_draft(db, tid, did, values)
                         db.commit()
@@ -954,7 +988,9 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError(
                                 "Approve the source before extracting suggestions"
                             )
-                        values, model = intake.proposal_draft(doc["source_text"])
+                        values, model = intake.proposal_draft(
+                            doc["source_text"], ai.config(db)
+                        )
                         result = intake.add_proposals(db, tid, did, values, model)
                         db.commit()
                         return self.send(200, result)

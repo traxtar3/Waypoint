@@ -661,7 +661,7 @@ class AccessDemoTest(unittest.TestCase):
                     r = demo_reference.answer(db, 1, "accessibility volunteer training")
                     self.assertEqual(r["model"], "local-test")
                     self.assertTrue(r["matches"])
-                    source, instruction = model.call_args.args
+                    source, instruction, _cfg = model.call_args.args
                     self.assertNotIn("accessibility volunteer training", instruction)
                     self.assertTrue(all(m["excerpt"] in source for m in hits))
                 with patch("intake.draft", side_effect=ValueError("unavailable")):

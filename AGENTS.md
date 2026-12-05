@@ -13,10 +13,10 @@ Waypoint is a trip-planning app for a group of friends. It runs behind the group
 
 ## Product decisions (current)
 
-- **Identity:** Cloudflare Access authenticates users; the app trusts the verified Cloudflare identity (email). The account chooser on the start page is a temporary development tool until that integration lands.
+- **Identity:** Cloudflare Access authenticates users; the app trusts the verified Cloudflare identity (email). That integration is deferred to the move to the host server; until then the start-page account chooser stays as the development sign-in.
 - **Sharing:** each trip has an owner plus individual **Editor** or **Read only** grants. Account-wide delegation and coordinator roles were dropped and should not return unless the user asks.
 - **Administrators** can see and manage everything, including all trip details.
-- **AI:** keep using the local Ollama model on the user's own hardware for simple tasks such as reading documents. An admin-console model/agent chooser is planned.
+- **AI:** local models only (the user's or the host's hardware), for tasks such as reading documents. All model calls go through `ai.py`, which supports Ollama and OpenAI-compatible endpoints (including model routers). Each task can use a specific model or "auto". Admins configure this under **AI settings**. Don't call a model service directly from other modules.
 - **External data:** use live, real data wherever it's reasonable (flight schedules and status, address and place search, and so on).
 - **Automated email ingestion** is out of scope. Manual upload and pasted text stay.
 

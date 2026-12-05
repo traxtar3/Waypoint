@@ -19,11 +19,16 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 | Variable | Purpose | Default |
 |---|---|---|
 | `WAYPOINT_PORT` | HTTP port | `8790` |
-| `WAYPOINT_MODEL` | Local Ollama model for document analysis | `qwen3:8b` |
+| `WAYPOINT_AI_API` | Model service type: `ollama` or `openai` (any OpenAI-compatible API) | `ollama` |
+| `WAYPOINT_AI_URL` | Model service address | `http://127.0.0.1:11434` |
+| `WAYPOINT_AI_KEY` | API key for the model service, if it needs one | none |
+| `WAYPOINT_MODEL` | Default model name, or `auto` | `auto` |
+| `WAYPOINT_AI_AUTO_MODEL` | Model name to send for "auto" when the host has a model router (for example `auto`) | none |
+| `WAYPOINT_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
 | `WAYPOINT_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
 | `WAYPOINT_ADDRESS_DATA` | Address reference CSV | sample file in `fixtures/` |
 
-Ollama is expected at `http://127.0.0.1:11434`. Without it, the app still works and AI features report that the model is unavailable.
+Administrators can change all of the AI settings in the app (dashboard → **AI settings**); saved settings override the environment variables. Each AI task can use the default model, a specific installed model, or **Auto**. Auto sends the router name if one is set, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task. Without a reachable model service, the app still works and AI features say the model is unavailable.
 
 City autocomplete uses the GeoNames `cities500` catalog when it's downloaded into `reference-data/` (with `admin1CodesASCII.txt` and `countryInfo.txt`). GeoNames data is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -61,7 +66,8 @@ Known gaps (being worked on): no real portal sign-in yet (a development account 
 | `app.py` | HTTP server, database setup and migrations, all API routes, retention job |
 | `access_demo.py` | Accounts, sessions, trip ownership and sharing, admin user management |
 | `itinerary.py` | Destinations, time-zone math, agenda items, hotel stays |
-| `intake.py` | Document upload, text extraction, local-AI drafts, preparation suggestions |
+| `ai.py` | Model service settings, model discovery and selection (including auto), chat calls |
+| `intake.py` | Document upload, text extraction, AI drafts, preparation suggestions |
 | `book_export.py` | Word (.docx) trip-book export |
 | `location_reference.py` | Offline city/address autocomplete |
 | `demo_reference.py`, `fixture_agenda.py` | Sample-only assistant and agenda import (to be replaced) |

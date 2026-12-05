@@ -4,7 +4,7 @@
 
 Waypoint is a trip planner for the user and their friends, running behind the group's Cloudflare Access portal. Earlier development wrongly assumed official or military travel, and that assumption added restrictions that are now being removed. Nothing in this project handles controlled or classified information.
 
-Verification at this checkpoint (roadmap step 2): 46 automated Python tests pass and the JavaScript syntax check passes. The user has previously validated the trip-book PDF preview and Word export; the changes since then (any trip, US dates) have not been checked by the user yet.
+Verification at this checkpoint (roadmap step 4a): 56 automated Python tests pass (including AI-layer tests against a fake model server) and the JavaScript syntax check passes. Document summaries and preparation suggestions were run live against local Ollama (`qwen3.5:9b`). The user has previously validated the trip-book PDF preview and Word export.
 
 ### Decisions
 
@@ -14,7 +14,7 @@ Verification at this checkpoint (roadmap step 2): 46 automated Python tests pass
 | Hosting | The whole system will move to a friend's server with more GPUs and local models. That server's admin will set up Cloudflare Access. |
 | Sharing | Trip owner plus individual Editor or Read only grants. Delegation and coordinator roles: **dropped**. |
 | Administrators | See and manage everything, including all trip details (implemented in step 2). |
-| AI | Local Ollama on the user's hardware for simple tasks (reading and classifying documents). An admin-console model/agent chooser is planned. |
+| AI | Local models on the user's or host's hardware. Admins choose the model service and a model per task, or Auto (implemented in step 4a). The host server has a model-routing agent; its exact interface is still unknown. |
 | External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. Providers still to be chosen. |
 | Email ingestion | Dropped; manual upload and pasted text remain. |
 | Legacy single-user app | Retired. Its code path (`WAYPOINT_ACCESS_DEMO=0`, `instance/waypoint.db`) is still present and is scheduled for removal. |
@@ -32,7 +32,8 @@ Verification at this checkpoint (roadmap step 2): 46 automated Python tests pass
 | Sharing (Editor / Read only), per-user change acknowledgment | Working |
 | User admin: add, deactivate, remove, promote/demote, last-admin protection | Working |
 | Account-removal cleanup and retention (below) | Working |
-| Document upload, extraction, local-AI classification and review | Working (requires Ollama) |
+| Document upload, extraction, AI classification and review | Working (needs a reachable model service) |
+| AI settings (admin) | Working: Ollama or OpenAI-compatible service, address, optional API key, default model, per-task model (specific or Auto), router name for Auto, timeout, connection check |
 | Trip book: PDF preview/print and Word export | Working for any trip the user can open |
 | Dashboard calendar | Working; shows trips the user owns or travels on (attendee), excluding deleted and cancelled |
 | Administrators | Full access to every trip (view, edit, share, delete, restore, permanently delete), including ownerless archives; "All trips" scope on the dashboard |
@@ -72,7 +73,12 @@ Still to remove:
 1. **Docs and readability** (done): docs rewritten, and code reformatted with black and prettier with no behavior change (the Python and JavaScript ASTs were verified identical).
 2. **Remove the leftover restrictions and give admins full access** (done; see above for what remains and where it moves).
 3. **Cloudflare Access identity:** deferred to the host server move (see below).
-4. **AI upgrade:** a real trip assistant over the agenda and documents, AI-drafted agenda items from any document (reviewed before saving), vision/OCR for images, and later an admin model chooser.
+4. **AI upgrade**, in parts:
+   - 4a. **Model settings** (done): `ai.py` and the admin AI settings screen.
+   - 4b. A real trip assistant that answers from the trip's agenda and documents.
+   - 4c. AI-drafted agenda items from any document or pasted text, reviewed before saving.
+   - 4d. Reading images (screenshots and photos of confirmations) with a vision model.
+   - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
 5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
 6. **Rename and polish.**
 
@@ -84,7 +90,7 @@ These notes are for whoever sets Waypoint up on the friend's server (person or a
 
 - **What to copy:** the git repository, plus `reference-data/` (GeoNames city files) and, if the group wants to keep existing records, `instance/access-demo.db`. Databases, uploads and keys are deliberately not in git.
 - **Runtime:** Python 3.10+, standard library only; `pypdf` is optional for PDF text (`pip install --target .deps -r requirements.txt`). Start with `python3 app.py`. Port via `WAYPOINT_PORT`.
-- **Local AI:** the app calls Ollama's `/api/chat` at `http://127.0.0.1:11434` (currently hardcoded in `intake.py`) with the model in `WAYPOINT_MODEL` (default `qwen3:8b`). Point it at whatever models the host runs.
+- **Local AI:** set the model service in AI settings (or with the `WAYPOINT_AI_*` variables in `README.md`). If the host's model-routing agent offers an OpenAI-compatible API, choose "OpenAI-compatible", set its address, and put its auto model name in "Router name for Auto". If it only routes behind Ollama's API, choose "Ollama". Saved settings live in the database `settings` table under `ai_config`; the API key is stored there in plain text and never sent to the browser.
 - **Network:** the server binds to `127.0.0.1` only, so put Cloudflare Tunnel (`cloudflared`) on the same machine in front of it, with a Cloudflare Access application protecting the hostname.
 - **Identity work still to do (code):**
   1. On each request, verify the `Cf-Access-Jwt-Assertion` header as a JWT (RS256) against the team's public keys at `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, checking the application's AUD tag and expiry. Do not trust the `Cf-Access-Authenticated-User-Email` header on its own.

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import re
+import ai
 import intake
 
 REFERENCE_TEXTS = {
@@ -366,6 +367,7 @@ def answer(db, tid, query):
         _, _, summary, model = intake.draft(
             source,
             "Summarize only the general fictional workshop preparation themes in these excerpts. Do not add facts.",
+            ai.config(db),
         )
     except ValueError:
         summary, model = "", ""
