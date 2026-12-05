@@ -11,7 +11,7 @@ class LocationReferenceTest(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "WAYPOINT_CITY_DATA": str(
+                "HOKU_CITY_DATA": str(
                     locations.ROOT / "fixtures" / "fictional-city-reference.csv"
                 )
             },
@@ -30,7 +30,7 @@ class LocationReferenceTest(unittest.TestCase):
             self.skipTest("Optional public reference dataset unavailable")
         with patch.dict(
             os.environ,
-            {"WAYPOINT_CITY_DATA": str(locations.REFERENCE / "cities500.zip")},
+            {"HOKU_CITY_DATA": str(locations.REFERENCE / "cities500.zip")},
         ):
             matches = locations.search("city", "Paris, Arkansas")
             self.assertTrue(
@@ -54,9 +54,9 @@ class LocationReferenceTest(unittest.TestCase):
                 "label,city,zone\nExample City A,Example City,UTC\nExample City B,Example City,Invalid/Zone\n",
                 encoding="utf-8",
             )
-            with patch.dict(os.environ, {"WAYPOINT_CITY_DATA": str(file)}):
+            with patch.dict(os.environ, {"HOKU_CITY_DATA": str(file)}):
                 self.assertEqual(len(locations.search("city", "example city")), 1)
-            with patch.dict(os.environ, {"WAYPOINT_CITY_DATA": str(file) + ".missing"}):
+            with patch.dict(os.environ, {"HOKU_CITY_DATA": str(file) + ".missing"}):
                 self.assertEqual(locations.search("city", "example city"), [])
         with self.assertRaises(ValueError):
             locations.search("unknown", "test")

@@ -1,8 +1,8 @@
-# Waypoint development instructions
+# Hoku development instructions
 
 ## What this is
 
-Waypoint is a trip-planning app for a group of friends. It runs behind the group's own secure portal (Cloudflare Access), and each person's email address is their identity. It is **not** an official, military or government travel system, and nothing in it handles controlled or classified information. Do not add official-travel safeguards, sensitivity attestations, "fictional data only" restrictions or approval gates. Some of these were added by an earlier agent and are being removed (see `docs/HANDOFF.md`).
+Hoku (formerly Waypoint) is a trip-planning app for a group of friends. It runs behind the group's own secure portal (Cloudflare Access), and each person's email address is their identity. It is **not** an official, military or government travel system, and nothing in it handles controlled or classified information. Do not add official-travel safeguards, sensitivity attestations, "fictional data only" restrictions or approval gates. Some of these were added by an earlier agent and are being removed (see `docs/HANDOFF.md`).
 
 ## Environment
 
@@ -29,4 +29,4 @@ Waypoint is a trip-planning app for a group of friends. It runs behind the group
 - Once a task is approved and in scope, carry it through: implement, run the tests, check the UI, and report the results honestly.
 - Keep code formatted: Python with `black`, and `static/` with `prettier` (see `README.md`). Formatting-only changes go in their own commit.
 - Update `docs/HANDOFF.md` when behavior or decisions change. Record requirements separately from implementation status, and only mark something done once it has been verified.
-- GitHub: `traxtar3/Waypoint` (private), branch `main`. Commit or push only when the user asks. Include these `.md` files when publishing.
+- GitHub: `traxtar3/Waypoint` (private; the repository keeps its old name for now), branch `main`. Commit or push only when the user asks. Include these `.md` files when publishing.

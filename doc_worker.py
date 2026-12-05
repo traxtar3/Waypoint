@@ -143,10 +143,10 @@ def process(connect, types, did):
             return
         # Changes made here are credited to the person who added the document.
         if doc["uploaded_by"]:
-            db.create_function("waypoint_actor", 0, lambda: doc["uploaded_by"])
+            db.create_function("hoku_actor", 0, lambda: doc["uploaded_by"])
             db.execute(
-                """CREATE TEMP TRIGGER IF NOT EXISTS waypoint_change_actor AFTER INSERT ON main.changes
-                WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=waypoint_actor() WHERE id=NEW.id; END"""
+                """CREATE TEMP TRIGGER IF NOT EXISTS hoku_change_actor AFTER INSERT ON main.changes
+                WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=hoku_actor() WHERE id=NEW.id; END"""
             )
         title = result["title"] or doc["filename"]
         added, not_added = doc_reader.add_items(

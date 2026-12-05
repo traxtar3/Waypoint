@@ -294,7 +294,7 @@ class AITest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data, *args, **kwargs: result.append(

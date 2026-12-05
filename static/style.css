@@ -1812,7 +1812,7 @@ body.light .event-status-toggle.cancelled {
   color: var(--accent);
 }
 
-/* TARS-inspired Waypoint theme. Presentation only; print and data workflows are unchanged. */
+/* TARS-inspired Hoku theme. Presentation only; print and data workflows are unchanged. */
 @media screen {
   :root {
     --bg: #101113;
@@ -2761,13 +2761,13 @@ body.light .event-status-toggle.cancelled {
     overflow-wrap: anywhere;
   }
 }
-@page waypoint-letter {
+@page hoku-letter {
   size: letter portrait;
   margin: 0.6in;
 }
 @media print {
   .book-preview .book-page {
-    page: waypoint-letter;
+    page: hoku-letter;
     aspect-ratio: auto;
     width: auto;
     min-height: 0;
@@ -2854,7 +2854,7 @@ body.light .event-status-toggle.cancelled {
     padding: 0.7in 0.8125in 0.5in 0.875in;
   }
 }
-@page waypoint-letter {
+@page hoku-letter {
   size: letter portrait;
   margin: 0.7in 0.8125in 0.5in 0.875in;
 }

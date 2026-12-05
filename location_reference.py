@@ -8,6 +8,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from hoku_env import env
 
 ROOT = Path(__file__).resolve().parent
 REFERENCE = ROOT / "reference-data"
@@ -39,8 +40,8 @@ def default_path(kind):
 
 
 def source_path(kind):
-    return os.environ.get(
-        "WAYPOINT_CITY_DATA" if kind == "city" else "WAYPOINT_ADDRESS_DATA",
+    return env(
+        "CITY_DATA" if kind == "city" else "ADDRESS_DATA",
         str(default_path(kind)),
     )
 

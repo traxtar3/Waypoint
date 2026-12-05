@@ -396,9 +396,9 @@ class ApiTest(unittest.TestCase):
                 port = s.getsockname()[1]
             env = {
                 **os.environ,
-                "WAYPOINT_ACCESS_DEMO": "0",
-                "WAYPOINT_DB": str(Path(temp) / "test.db"),
-                "WAYPOINT_PORT": str(port),
+                "HOKU_ACCESS_DEMO": "0",
+                "HOKU_DB": str(Path(temp) / "test.db"),
+                "HOKU_PORT": str(port),
             }
             proc = subprocess.Popen(
                 [sys.executable, str(Path(__file__).resolve().parents[1] / "app.py")],

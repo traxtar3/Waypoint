@@ -1,4 +1,6 @@
-# Waypoint
+# Hoku
+
+(Formerly Waypoint. The repository and folder keep the old name for now.)
 
 A shared trip planner for a group of friends: trips, multi-city itineraries, flights and hotels, documents, and printable trip books. It is meant to run behind the group's own secure portal (Cloudflare Access), where each person signs in with their email address.
 
@@ -18,16 +20,18 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `WAYPOINT_PORT` | HTTP port | `8790` |
-| `WAYPOINT_AI_API` | Model service type: `ollama` or `openai` (any OpenAI-compatible API) | `ollama` |
-| `WAYPOINT_AI_URL` | Model service address | `http://127.0.0.1:11434` |
-| `WAYPOINT_AI_KEY` | API key for the model service, if it needs one | none |
-| `WAYPOINT_MODEL` | Default model name, or `auto` | `auto` |
-| `WAYPOINT_AI_AUTO_MODEL` | Model name to send for "auto" when the host has a model router (for example `auto`) | none |
-| `WAYPOINT_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
-| `WAYPOINT_AI_MAX_CONTEXT` | Largest context window (tokens) to request from Ollama; requests are sized to the prompt | `32768` |
-| `WAYPOINT_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
-| `WAYPOINT_ADDRESS_SEARCH_URL` | Live address search (a Photon `/api` endpoint), or `off` | `https://photon.komoot.io/api/` |
+| `HOKU_PORT` | HTTP port | `8790` |
+| `HOKU_AI_API` | Model service type: `ollama` or `openai` (any OpenAI-compatible API) | `ollama` |
+| `HOKU_AI_URL` | Model service address | `http://127.0.0.1:11434` |
+| `HOKU_AI_KEY` | API key for the model service, if it needs one | none |
+| `HOKU_MODEL` | Default model name, or `auto` | `auto` |
+| `HOKU_AI_AUTO_MODEL` | Model name to send for "auto" when the host has a model router (for example `auto`) | none |
+| `HOKU_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
+| `HOKU_AI_MAX_CONTEXT` | Largest context window (tokens) to request from Ollama; requests are sized to the prompt | `32768` |
+| `HOKU_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
+| `HOKU_ADDRESS_SEARCH_URL` | Live address search (a Photon `/api` endpoint), or `off` | `https://photon.komoot.io/api/` |
+
+Settings named `WAYPOINT_*` from before the rename still work.
 
 Administrators can change all of the AI settings in the app (dashboard → **AI settings**); saved settings override the environment variables. Each AI task can use the default model, a specific installed model, or **Auto**. Auto sends the router name if one is set, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task. Without a reachable model service, the app still works and AI features say the model is unavailable.
 

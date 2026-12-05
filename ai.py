@@ -9,7 +9,7 @@ Supports two kinds of endpoint:
 
 Each AI task (for example document summaries) can use a specific model, the
 default model, or "auto". Auto means: if a router alias is configured, send that
-name and let the host's router choose; otherwise Waypoint picks the largest
+name and let the host's router choose; otherwise Hoku picks the largest
 installed model that has the capabilities the task needs.
 
 Settings come from environment variables and can be overridden by an
@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from hoku_env import env
 
 SETTINGS_KEY = "ai_config"
 APIS = ("ollama", "openai")
@@ -41,7 +42,7 @@ TASKS = {
 # Ollama's default context window is small and silently truncates long prompts, so
 # requests ask for a window sized to the prompt, within these bounds (in tokens).
 MIN_CONTEXT = 4096
-MAX_CONTEXT = int(os.environ.get("WAYPOINT_AI_MAX_CONTEXT", "32768"))
+MAX_CONTEXT = int(env("AI_MAX_CONTEXT", "32768"))
 MAX_REPLY = 4 * 1024 * 1024
 _cache = {}
 _cache_lock = threading.Lock()
@@ -58,13 +59,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def defaults():
     return {
-        "api": os.environ.get("WAYPOINT_AI_API", "ollama"),
-        "url": os.environ.get("WAYPOINT_AI_URL", "http://127.0.0.1:11434"),
-        "api_key": os.environ.get("WAYPOINT_AI_KEY", ""),
-        "auto_model": os.environ.get("WAYPOINT_AI_AUTO_MODEL", ""),
-        "default_model": os.environ.get("WAYPOINT_MODEL", "auto"),
+        "api": env("AI_API", "ollama"),
+        "url": env("AI_URL", "http://127.0.0.1:11434"),
+        "api_key": env("AI_KEY", ""),
+        "auto_model": env("AI_AUTO_MODEL", ""),
+        "default_model": env("MODEL", "auto"),
         "models": {},
-        "timeout": int(os.environ.get("WAYPOINT_AI_TIMEOUT", "120")),
+        "timeout": int(env("AI_TIMEOUT", "120")),
     }
 
 

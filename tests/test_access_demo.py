@@ -34,7 +34,7 @@ class AccessDemoTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data, *args: result.append((code, data)),
@@ -145,9 +145,7 @@ class AccessDemoTest(unittest.TestCase):
                     {"action": "demote", "email": "second-admin@example.invalid"},
                 )
                 self.assertEqual(
-                    access.current(db, {"Cookie": "waypoint_demo_session=" + token})[
-                        "role"
-                    ],
+                    access.current(db, {"Cookie": "hoku_session=" + token})["role"],
                     "member",
                 )
                 self.assertEqual(
@@ -192,7 +190,7 @@ class AccessDemoTest(unittest.TestCase):
                 token, _ = access.login(db, email)
                 access.manage_user(db, admin, {"action": "inactivate", "email": email})
                 self.assertIsNone(
-                    access.current(db, {"Cookie": "waypoint_demo_session=" + token})
+                    access.current(db, {"Cookie": "hoku_session=" + token})
                 )
                 self.assertNotIn(email, [u["email"] for u in access.users(db)])
                 access.manage_user(db, admin, {"action": "activate", "email": email})
@@ -299,7 +297,7 @@ class AccessDemoTest(unittest.TestCase):
                     "Content-Length": str(len(body)),
                 }
                 if token:
-                    headers["Cookie"] = "waypoint_demo_session=" + token
+                    headers["Cookie"] = "hoku_session=" + token
                 handler = SimpleNamespace(
                     path=path,
                     headers=headers,
@@ -616,7 +614,7 @@ class AccessDemoTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data: result.append((code, data)),
@@ -664,7 +662,7 @@ class AccessDemoTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data: result.append((code, data)),
@@ -676,7 +674,7 @@ class AccessDemoTest(unittest.TestCase):
                 result = []
                 h = SimpleNamespace(
                     path=path,
-                    headers={"Cookie": "waypoint_demo_session=" + token},
+                    headers={"Cookie": "hoku_session=" + token},
                     send=lambda code, data, *args: result.append((code, data)),
                 )
                 app.Handler.do_GET(h)
@@ -753,7 +751,7 @@ class AccessDemoTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(payload)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(payload),
                     send=lambda code, data: result.append((code, data)),
@@ -855,7 +853,7 @@ class AccessDemoTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
-                        "Cookie": "waypoint_demo_session=" + token,
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data, *a, **k: result.append((code, data)),

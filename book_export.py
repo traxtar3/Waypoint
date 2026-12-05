@@ -237,7 +237,7 @@ def word_book(book, selected):
             "word/document.xml": document,
             "word/styles.xml": styles,
             "word/_rels/document.xml.rels": word_rels,
-            "word/header1.xml": f'{XML}<w:hdr xmlns:w="{W}">{paragraph("WAYPOINT  "+book.get("trip_reference",""))}</w:hdr>',
+            "word/header1.xml": f'{XML}<w:hdr xmlns:w="{W}">{paragraph("HOKU  "+book.get("trip_reference",""))}</w:hdr>',
             "word/footer1.xml": f'{XML}<w:ftr xmlns:w="{W}">{paragraph(book["title"])}</w:ftr>',
         }.items():
             z.writestr(path, content)

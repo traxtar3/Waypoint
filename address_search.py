@@ -6,25 +6,25 @@ from this server, not the browser, with a generic User-Agent. Results near the
 item's trip city rank first.
 
 Settings (environment):
-  WAYPOINT_ADDRESS_SEARCH_URL  Photon /api endpoint, or "off" to disable.
+  HOKU_ADDRESS_SEARCH_URL  Photon /api endpoint, or "off" to disable.
 """
 
 import json
-import os
 import threading
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from hoku_env import env
 
 DEFAULT_URL = "https://photon.komoot.io/api/"
-USER_AGENT = "Waypoint trip planner (self-hosted)"
+USER_AGENT = "Hoku trip planner (self-hosted)"
 TIMEOUT = 6
 _cache = OrderedDict()
 _lock = threading.Lock()
 
 
 def endpoint():
-    url = os.environ.get("WAYPOINT_ADDRESS_SEARCH_URL", DEFAULT_URL).strip()
+    url = env("ADDRESS_SEARCH_URL", DEFAULT_URL).strip()
     return "" if url.lower() in {"", "off", "none"} else url
 
 

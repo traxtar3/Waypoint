@@ -85,7 +85,7 @@ def _token(headers):
         cookie.load(headers.get("Cookie", ""))
     except Exception:
         return None
-    token = cookie.get("waypoint_demo_session")
+    token = cookie.get("hoku_session")
     return token.value if token and token.value in SESSIONS else None
 
 
@@ -474,11 +474,11 @@ def own_change(change, user):
 def attribute_changes(db, user):
     """Credit changes made in this request to the user (and their delegate)."""
     delegate = (user.get("acting_by") or {}).get("email")
-    db.create_function("waypoint_actor", 0, lambda: user["email"])
-    db.create_function("waypoint_delegate", 0, lambda: delegate)
+    db.create_function("hoku_actor", 0, lambda: user["email"])
+    db.create_function("hoku_delegate", 0, lambda: delegate)
     db.execute(
-        """CREATE TEMP TRIGGER IF NOT EXISTS waypoint_change_actor AFTER INSERT ON main.changes
-        WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=waypoint_actor(),actor_delegate=waypoint_delegate() WHERE id=NEW.id; END"""
+        """CREATE TEMP TRIGGER IF NOT EXISTS hoku_change_actor AFTER INSERT ON main.changes
+        WHEN NEW.actor_email IS NULL BEGIN UPDATE changes SET actor_email=hoku_actor(),actor_delegate=hoku_delegate() WHERE id=NEW.id; END"""
     )
 
 

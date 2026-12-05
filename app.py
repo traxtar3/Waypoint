@@ -1,4 +1,4 @@
-"""Waypoint HTTP server: database setup and migrations, API routes and retention."""
+"""Hoku HTTP server: database setup and migrations, API routes and retention."""
 
 import json
 import os
@@ -21,16 +21,14 @@ import sample_data
 import location_reference
 import book_export
 import importlib.util
+from hoku_env import env
 
 ROOT = Path(__file__).resolve().parent
-ACCESS_DEMO = (
-    os.environ.get("WAYPOINT_ACCESS_DEMO", "1" if __name__ == "__main__" else "0")
-    == "1"
-)
+ACCESS_DEMO = env("ACCESS_DEMO", "1" if __name__ == "__main__" else "0") == "1"
 DB = (
     ROOT / "instance" / "access-demo.db"
     if ACCESS_DEMO
-    else Path(os.environ.get("WAYPOINT_DB", ROOT / "instance" / "waypoint.db"))
+    else Path(env("DB", ROOT / "instance" / "waypoint.db"))
 )
 STATIC = ROOT / "static"
 TYPES = {
@@ -646,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
                         200,
                         content,
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        f'attachment; filename="waypoint-trip-book-{record["trip_reference"]}.docx"',
+                        f'attachment; filename="hoku-trip-book-{record["trip_reference"]}.docx"',
                     )
                 return self.send(200, book)
         parts = path.strip("/").split("/")
@@ -788,7 +786,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(
                             200,
                             {"user": user},
-                            cookie="waypoint_demo_session="
+                            cookie="hoku_session="
                             + token
                             + "; HttpOnly; SameSite=Strict; Path=/",
                         )
@@ -1108,6 +1106,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init()
     doc_worker.start(connect, TYPES)
-    port = int(os.environ.get("WAYPOINT_PORT", "8790" if ACCESS_DEMO else "8788"))
-    print(f"Waypoint local demo: http://127.0.0.1:{port}", flush=True)
+    port = int(env("PORT", "8790" if ACCESS_DEMO else "8788"))
+    print(f"Hoku: http://127.0.0.1:{port}", flush=True)
     RetentionServer(("127.0.0.1", port), Handler).serve_forever()

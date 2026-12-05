@@ -61,7 +61,7 @@ class AddressSearchTest(unittest.TestCase):
         address_search._cache.clear()
 
     def test_results_are_labeled_deduplicated_and_biased_to_the_city(self):
-        with patch.dict(os.environ, {"WAYPOINT_ADDRESS_SEARCH_URL": self.url}):
+        with patch.dict(os.environ, {"HOKU_ADDRESS_SEARCH_URL": self.url}):
             rows = address_search.search(
                 "cocoa pier", "Cocoa Beach, Florida, United States"
             )
@@ -79,11 +79,11 @@ class AddressSearchTest(unittest.TestCase):
         self.assertEqual(address_search.search("co"), [])
 
     def test_off_and_unreachable(self):
-        with patch.dict(os.environ, {"WAYPOINT_ADDRESS_SEARCH_URL": "off"}):
+        with patch.dict(os.environ, {"HOKU_ADDRESS_SEARCH_URL": "off"}):
             with self.assertRaisesRegex(ValueError, "turned off"):
                 address_search.search("cocoa pier")
         with patch.dict(
-            os.environ, {"WAYPOINT_ADDRESS_SEARCH_URL": "http://127.0.0.1:9/api/"}
+            os.environ, {"HOKU_ADDRESS_SEARCH_URL": "http://127.0.0.1:9/api/"}
         ):
             with self.assertRaisesRegex(ValueError, "unavailable"):
                 address_search.search("cocoa pier")

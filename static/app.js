@@ -117,7 +117,7 @@ async function undoLast() {
       const health = await api("/api/health");
       if (!health.features?.includes("confirmation_number"))
         throw Error(
-          "Restart Waypoint before undoing a confirmation number change.",
+          "Restart Hoku before undoing a confirmation number change.",
         );
     }
     await api(`/api/trips/${id}/events`, last.before);
@@ -151,23 +151,23 @@ let restoringHistory = false;
 function rememberView(view, id = null, mode = null, fromDashboard = false) {
   if (restoringHistory) return;
   const route = {
-    waypoint: true,
+    hoku: true,
     view,
     id: id === null ? null : String(id),
     mode,
     fromDashboard,
   };
   if (JSON.stringify(history.state) === JSON.stringify(route)) return;
-  if (!history.state?.waypoint) history.replaceState(route, "");
+  if (!history.state?.hoku) history.replaceState(route, "");
   else history.pushState(route, "");
 }
 async function restoreView(route) {
   restoringHistory = true;
   try {
     if (dialog.open) dialog.close();
-    if (route?.waypoint && route.view === "trip" && route.id)
+    if (route?.hoku && route.view === "trip" && route.id)
       await trip(route.id, route.mode);
-    else if (route?.waypoint && route.view === "book" && route.id) {
+    else if (route?.hoku && route.view === "book" && route.id) {
       await trip(route.id);
       if (active && String(active.id) === route.id)
         await demoBook(active, route.fromDashboard ? () => dashboard() : null);
@@ -273,7 +273,7 @@ $("#form").onsubmit = async (e) => {
 async function requireMulti() {
   const health = await api("/api/health");
   if (!health.features?.includes("multi_destination"))
-    throw Error("Restart Waypoint to enable multi-destination support.");
+    throw Error("Restart Hoku to enable multi-destination support.");
 }
 const timeZones = () => [
   "UTC",
@@ -552,7 +552,7 @@ function bindLocationReference(input, kind, onMatch = () => {}) {
     }
   });
 }
-// Live address search (through Waypoint's server). Results near the item's
+// Live address search (through Hoku's server). Results near the item's
 // selected trip city come first. Typing freely always works.
 function bindAddressSearch(input) {
   const list = document.createElement("div");
@@ -977,15 +977,12 @@ function loadPreviewPreferences(key, valid) {
   }
 }
 const previewNames = loadPreviewPreferences(
-  "waypoint-demo-names",
+  "hoku-demo-names",
   (v) => typeof v === "string" && v.length > 0 && v.length <= 100,
 );
 function savePreviewPreferences() {
   try {
-    localStorage.setItem(
-      "waypoint-demo-names",
-      JSON.stringify([...previewNames]),
-    );
+    localStorage.setItem("hoku-demo-names", JSON.stringify([...previewNames]));
   } catch {}
 }
 function scopeOptions() {
@@ -1027,7 +1024,7 @@ function accountSettingsPreview() {
   $("#profile-theme").onclick = () => {
     document.body.classList.toggle("light");
     localStorage.setItem(
-      "waypoint-theme",
+      "hoku-theme",
       document.body.classList.contains("light") ? "light" : "dark",
     );
     $("#profile-theme").textContent =
@@ -1428,7 +1425,7 @@ async function demoBook(t, onBack = null) {
     days.get(event.day).push(event);
   }
   const heading = () =>
-    `<header class="book-running-head"><span>WAYPOINT</span><span>${esc(book.trip_reference || "")}</span></header>`;
+    `<header class="book-running-head"><span>HOKU</span><span>${esc(book.trip_reference || "")}</span></header>`;
   const foot = () =>
     `<footer class="book-running-foot">${esc(book.title)}</footer>`;
   const overview = `<table class="book-agenda"><tbody><tr><th scope="row">Trip</th><td>${esc(book.title)}</td></tr><tr><th scope="row">Destination</th><td>${esc(book.destination)}</td></tr><tr><th scope="row">Dates</th><td>${esc(formatTripDates(book))}</td></tr><tr><th scope="row">Reference</th><td>${esc(book.trip_reference || "")}</td></tr></tbody></table>`;
@@ -1479,7 +1476,7 @@ async function demoBook(t, onBack = null) {
       const url = URL.createObjectURL(await response.blob()),
         link = document.createElement("a");
       link.href = url;
-      link.download = "waypoint-trip-book-" + book.trip_reference + ".docx";
+      link.download = "hoku-trip-book-" + book.trip_reference + ".docx";
       document.body.append(link);
       link.click();
       link.remove();
@@ -1583,7 +1580,7 @@ async function dashboardCalendar() {
 async function lifecycle(id, action, state) {
   const health = await api("/api/health");
   if (!health.features?.includes("trip_lifecycle"))
-    throw Error("Restart Waypoint to enable trip status and deletion.");
+    throw Error("Restart Hoku to enable trip status and deletion.");
   return api(`/api/trips/${id}/lifecycle`, { action, state });
 }
 function tripDate(s) {
@@ -2968,14 +2965,14 @@ function toBase64(bytes) {
 async function requireIntake() {
   const h = await api("/api/health");
   if (!h.features?.includes("document_intake"))
-    throw Error("Restart Waypoint to enable document intake.");
+    throw Error("Restart Hoku to enable document intake.");
 }
 function uploadDocument(dropped) {
   const tid = active.id;
   let queue;
   modal(
     "Add documents",
-    '<p class="muted">Drop in confirmations, itineraries, screenshots or background notes. Waypoint reads each one with your local model, adds any dated plans to the agenda and keeps the document for the trip assistant.</p>' +
+    '<p class="muted">Drop in confirmations, itineraries, screenshots or background notes. Hoku reads each one with your local model, adds any dated plans to the agenda and keeps the document for the trip assistant.</p>' +
       fileQueueFields() +
       field("pasted_text", "Or paste text (an email, notes)", "textarea"),
     async (data) => {
@@ -3086,7 +3083,7 @@ async function submitFiles(tid, files, options) {
 async function docLifecycle(did, action) {
   const h = await api("/api/health");
   if (!h.features?.includes("document_lifecycle"))
-    throw Error("Restart Waypoint to enable file removal.");
+    throw Error("Restart Hoku to enable file removal.");
   return api(`/api/trips/${active.id}/documents/${did}/${action}`, {});
 }
 function removeDocument(did) {
@@ -3454,7 +3451,7 @@ function renderTrip() {
         if (p)
           p.textContent = h.pdf_text_extraction
             ? ""
-            : "PDF text extraction unavailable. Restart Waypoint after installing its PDF reader.";
+            : "PDF text extraction unavailable. Restart Hoku after installing its PDF reader.";
       })
       .catch(() => {});
     screen
@@ -3533,6 +3530,14 @@ async function reviewTripChanges(t) {
 }
 $("#home").onclick = () => dashboard();
 $("#identity-label").onclick = accountSettingsPreview;
-if (localStorage.getItem("waypoint-theme") === "light")
+// Carry over settings saved before the rename from Waypoint to Hoku.
+for (const key of ["theme", "demo-names"])
+  try {
+    const old = localStorage.getItem("waypoint-" + key);
+    if (old !== null && localStorage.getItem("hoku-" + key) === null)
+      localStorage.setItem("hoku-" + key, old);
+    localStorage.removeItem("waypoint-" + key);
+  } catch {}
+if (localStorage.getItem("hoku-theme") === "light")
   document.body.classList.add("light");
 dashboard().catch((e) => ($("#notice").textContent = e.message));

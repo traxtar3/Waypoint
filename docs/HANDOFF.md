@@ -1,10 +1,10 @@
-# Waypoint handoff (living specification)
+# Hoku handoff (living specification)
 
 ## Current state (2026-12-04)
 
-Waypoint is a trip planner for the user and their friends, running behind the group's Cloudflare Access portal. Earlier development wrongly assumed official or military travel, and that assumption added restrictions that are now being removed. Nothing in this project handles controlled or classified information.
+Hoku (formerly Waypoint) is a trip planner for the user and their friends, running behind the group's Cloudflare Access portal. Earlier development wrongly assumed official or military travel, and that assumption added restrictions that are now being removed. Nothing in this project handles controlled or classified information.
 
-Verification at this checkpoint (document redesign, image reading, delegation): 51 automated Python tests pass (AI features against a fake model server) and the JavaScript syntax check passes. Live on local Ollama (`qwen3.5:9b`, which also has vision), with a throwaway database: a pasted itinerary added 7 of 7 items (about 33 s); the user's airline receipt added 4 of 4 flights on the trip it belongs to (about 25 s); a screenshot was read by the vision model (about 17 s); background notes attached to a meeting produced a useful preparation brief with document facts and labeled general background (about 16 s). In the browser: the document cards and the Account settings delegation section render. Follow-up the same day: the user reported drag-and-drop still failing (the upload button worked). Files can now be dropped anywhere on an open trip page, with a steady highlight and an "Uploading…" line in the documents panel; checked in the in-app browser with simulated drag events (highlight, drop routing, dialog drop area). Verified by the user in Safari the same evening: dragging a screenshot from Finder onto the trip uploaded it and it was read in the background. While diagnosing, an old Safari tab that had been through several stuck drags stopped receiving drag events at all (and left Finder unable to move files until relaunched); a fresh tab worked. If drag and drop seems dead, try a new tab before debugging. Not verified: the act-as switch in the browser (covered by automated tests). Earlier: trip-book PDF and Word export validated by the user.
+Verification at this checkpoint (document redesign, image reading, delegation): 51 automated Python tests pass (AI features against a fake model server) and the JavaScript syntax check passes. Live on local Ollama (`qwen3.5:9b`, which also has vision), with a throwaway database: a pasted itinerary added 7 of 7 items (about 33 s); the user's airline receipt added 4 of 4 flights on the trip it belongs to (about 25 s); a screenshot was read by the vision model (about 17 s); background notes attached to a meeting produced a useful preparation brief with document facts and labeled general background (about 16 s). In the browser: the document cards and the Account settings delegation section render. Follow-up the same day: the user reported drag-and-drop still failing (the upload button worked). Files can now be dropped anywhere on an open trip page, with a steady highlight and an "Uploading…" line in the documents panel; checked in the in-app browser with simulated drag events (highlight, drop routing, dialog drop area). Verified by the user in Safari the same evening: dragging a screenshot from Finder onto the trip uploaded it and it was read in the background. While diagnosing, an old Safari tab that had been through several stuck drags stopped receiving drag events at all (and left Finder unable to move files until relaunched); a fresh tab worked. If drag and drop seems dead, try a new tab before debugging. The act-as switch was then verified by the user in the browser. Earlier: trip-book PDF and Word export validated by the user.
 
 ### Decisions
 
@@ -18,9 +18,9 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Change history | **Decided 2026-12-04:** the sidebar panel is hidden as an experiment ("hide it and see if we miss it"). Changes are still recorded; the "New changes" banner opens a review dialog, and a small "Change history" button sits beside Delete trip. |
 | Administrators | See and manage everything, including all trip details (implemented in step 2). |
 | AI | Local models on the user's or host's hardware. Admins choose the model service and a model per task, or Auto (implemented in step 4a). The host server has a model-routing agent; its exact interface is still unknown. |
-| External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. **Address search (2026-12-04):** Photon (photon.komoot.io, OpenStreetMap data, no key), called from the server; switchable with `WAYPOINT_ADDRESS_SEARCH_URL`. Flight provider still to be chosen. |
+| External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. **Address search (2026-12-04):** Photon (photon.komoot.io, OpenStreetMap data, no key), called from the server; switchable with `HOKU_ADDRESS_SEARCH_URL`. Flight provider still to be chosen. |
 | Email ingestion | Dropped; manual upload and pasted text remain. |
-| Legacy single-user app | Retired. Its code path (`WAYPOINT_ACCESS_DEMO=0`, `instance/waypoint.db`) is still present and is scheduled for removal. |
+| Legacy single-user app | Retired. Its code path (`HOKU_ACCESS_DEMO=0`, `instance/waypoint.db`) is still present and is scheduled for removal. |
 | Name | A new Hawaiian-flavored name is under discussion (candidates: Holoholo, Huakaʻi). |
 
 ### Feature status
@@ -34,7 +34,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Hotel stays with linked check-in/out markers | Working |
 | City autocomplete (offline GeoNames catalog) | Working |
 | Sharing (Editor / Read only), per-user change acknowledgment | Working |
-| Delegation (act-as) | Working: Account settings → add/remove delegates; "Act for …" and "Back to my own account"; header shows who is acting for whom |
+| Delegation (act-as) | Working, verified by the user in the browser: Account settings → add/remove delegates; "Act for …" and "Back to my own account"; header shows who is acting for whom |
 | User admin: add, deactivate, remove, promote/demote, last-admin protection | Working |
 | Account-removal cleanup and retention (below) | Working |
 | Documents: drop in, background reading, auto-added agenda items, undo, "Add by hand" for the rest, "Read again" | Working (needs a reachable model service); processed one at a time in a background thread, the page refreshes while documents are being read; unfinished documents are requeued on restart |
@@ -87,22 +87,22 @@ Still to remove:
    - Then (2026-12-04): documents redesigned to work without review (`doc_reader.py`, `doc_worker.py`); `agenda_draft.py` and preparation suggestions retired; delegation added.
    - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
 5. **Live data:** address and place search done (Photon). Flight lookup and status still to do; provider choice and API keys come from the user.
-6. **Rename and polish.** New name decided 2026-12-04: **Hoku** (replacing Waypoint). Not started: covers the app's visible name, page titles, the trip book, docs and code names (environment variables such as `WAYPOINT_*`, local storage keys), and possibly the GitHub repository name, which needs the user's go-ahead.
+6. **Rename** (done 2026-12-04): the app is now **Hoku**: visible name, page title, header and footer, trip book and download names, messages, the assistant's prompt and docs. Settings are `HOKU_*` (the old `WAYPOINT_*` names still work, via `hoku_env.env`); the session cookie is `hoku_session`; browser-saved theme and names carry over. Kept on purpose: database file names (`instance/access-demo.db`, `instance/waypoint.db`), the project folder and the GitHub repository name `traxtar3/Waypoint` (renaming the repository needs the user's go-ahead). Polish continues as needed.
 
 Other open requirements to discuss: partial-trip sharing, traveler-specific confirmation numbers, consolidating change history, remaining calendar and trip-book improvements, and production hosting (storage and backups).
 
 ## Moving to the host server
 
-These notes are for whoever sets Waypoint up on the friend's server (person or agent).
+These notes are for whoever sets Hoku up on the friend's server (person or agent).
 
 - **What to copy:** the git repository, plus `reference-data/` (GeoNames city files) and, if the group wants to keep existing records, `instance/access-demo.db`. Databases, uploads and keys are deliberately not in git.
-- **Runtime:** Python 3.10+, standard library only; `pypdf` is optional for PDF text (`pip install --target .deps -r requirements.txt`). Start with `python3 app.py`. Port via `WAYPOINT_PORT`.
-- **Local AI:** set the model service in AI settings (or with the `WAYPOINT_AI_*` variables in `README.md`). If the host's model-routing agent offers an OpenAI-compatible API, choose "OpenAI-compatible", set its address, and put its auto model name in "Router name for Auto". If it only routes behind Ollama's API, choose "Ollama". Saved settings live in the database `settings` table under `ai_config`; the API key is stored there in plain text and never sent to the browser.
+- **Runtime:** Python 3.10+, standard library only; `pypdf` is optional for PDF text (`pip install --target .deps -r requirements.txt`). Start with `python3 app.py`. Port via `HOKU_PORT`.
+- **Local AI:** set the model service in AI settings (or with the `HOKU_AI_*` variables in `README.md`). If the host's model-routing agent offers an OpenAI-compatible API, choose "OpenAI-compatible", set its address, and put its auto model name in "Router name for Auto". If it only routes behind Ollama's API, choose "Ollama". Saved settings live in the database `settings` table under `ai_config`; the API key is stored there in plain text and never sent to the browser.
 - **Network:** the server binds to `127.0.0.1` only, so put Cloudflare Tunnel (`cloudflared`) on the same machine in front of it, with a Cloudflare Access application protecting the hostname.
 - **Identity work still to do (code):**
   1. On each request, verify the `Cf-Access-Jwt-Assertion` header as a JWT (RS256) against the team's public keys at `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, checking the application's AUD tag and expiry. Do not trust the `Cf-Access-Authenticated-User-Email` header on its own.
   2. Use the token's `email` claim as the user, replacing the cookie session in `access_demo.current()`. Decide whether unknown emails are auto-created as members or rejected.
-  3. Bootstrap administrators, for example from a `WAYPOINT_ADMIN_EMAILS` setting, and remove the seeded sample accounts and sample trip from first-run setup.
+  3. Bootstrap administrators, for example from a `HOKU_ADMIN_EMAILS` setting, and remove the seeded sample accounts and sample trip from first-run setup.
   4. Hide or remove the account chooser and `/api/demo-session` when Cloudflare identity is enabled; keep the chooser available for local development.
   5. Verifying RS256 needs a crypto library (for example `PyJWT[crypto]`); this would be the app's first required dependency.
 - **Ownership data:** trip owners and sharing are keyed by email in `demo_trip_owners` and `demo_trip_grants`, so accounts carry over as long as people sign in with the same email.
@@ -110,7 +110,7 @@ These notes are for whoever sets Waypoint up on the friend's server (person or a
 ## Architecture reference
 
 - **Server:** Python standard-library `ThreadingHTTPServer` (`app.py`), listening on 127.0.0.1 only. One SQLite file. Migrations are additive and run at startup (`init()`). There is no build step.
-- **Auth today:** `access_demo.py` keeps sessions in memory (restarting logs everyone out). The cookie is `waypoint_demo_session` (HttpOnly, SameSite=Strict). Write endpoints accept only JSON bodies.
+- **Auth today:** `access_demo.py` keeps sessions in memory (restarting logs everyone out). The cookie is `hoku_session` (HttpOnly, SameSite=Strict). Write endpoints accept only JSON bodies.
 - **Frontend:** a single-page app in `static/app.js` that renders by assigning `innerHTML` built from template strings (escaped with `esc()`). Uses the browser History API for back/forward.
 - **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `settings`, `document_agenda` (what each document added or couldn't add). Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`, `account_delegates`. Unused but kept for old databases: `preparation_proposals`.
 - **Time handling:** events store local date and time plus an IANA zone per endpoint. UTC instants are derived, never guessed: non-existent DST times are rejected and repeated hours require choosing an occurrence.
