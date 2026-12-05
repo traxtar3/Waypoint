@@ -2360,6 +2360,16 @@ function routeLabel(e) {
     b = cityName(e.destination_id);
   return a && b && a !== b ? `${a} / ${b}` : a || b || "";
 }
+// Only a move between cities is worth showing on a tile; the day's city isn't.
+function travelRoute(e) {
+  const src = e._source || e,
+    a = cityName(src.origin_id),
+    b = cityName(src.destination_id);
+  if (!a || !b || a === b) return "";
+  if (src.departure_airport && src.arrival_airport)
+    return `${src.departure_airport} → ${src.arrival_airport}`;
+  return `${a.split(",")[0]} → ${b.split(",")[0]}`;
+}
 function projectedEvents(events) {
   return events
     .flatMap((e) => {
@@ -2451,7 +2461,7 @@ function renderAgendaList(t, days, filtered) {
           ? `<section class="day"><h3>${esc(dayLabel(day))}</h3>${items
               .map(
                 (e) =>
-                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : routeLabel(e) ? `<small>${esc(routeLabel(e))}</small>` : ""}${e.location ? `<small class="event-location">${mapLink(e.location)}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
+                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : travelRoute(e) ? `<small>${esc(travelRoute(e))}</small>` : ""}${e.location ? `<small class="event-location">${mapLink(e.location)}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
                     t.documents || []
                   )
                     .filter(
@@ -2860,7 +2870,19 @@ function calendar(t, days, events) {
       );
       const movable = !fixed(e) && e.status !== "Cancelled",
         resizable = movable && !isMoment(e);
-      return `<div class="calendar-event ${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""} ${conflicting(e, t.events) ? "has-conflict" : ""} ${fixed(e) ? "fixed" : ""}" data-drag-event="${e.id}" data-start="${minutes(e.start)}" data-end="${minutes(e.end)}" data-lane="${lane + 1}" draggable="${movable}">${resizable ? `<button class="resize-edge top-edge" data-edge="start" draggable="false" aria-label="Adjust start of ${esc(e.title)}" title="Drag to change start"></button>` : ""}<button class="event-open" data-event="${e.id}" title="${esc(e.title)} · ${esc(endpointText(e))}"><span class="calendar-event-time">${esc(endpointText(e))}${isMoment(e) ? "" : ` · ${fixed(e) ? "FIXED" : esc(e.status.toUpperCase())}`}</span><strong>${e.projection ? esc(e.shownTime) + " " : ""}${esc(e.title)}</strong><small>${esc(e.shownCity || routeLabel(e) || e.kind)}${e.location ? " · " + esc(e.location) : ""}</small>${conflicting(e, t.events) ? '<span class="conflict">Overlap</span>' : ""}</button>${resizable ? `<button class="resize-edge bottom-edge" data-edge="end" draggable="false" aria-label="Adjust end of ${esc(e.title)}" title="Drag to change end"></button>` : ""}</div>`;
+      const overlap = conflicting(e, t.events),
+        status = isMoment(e) ? "" : fixed(e) ? "Fixed" : e.status,
+        place = [travelRoute(e), e.location].filter(Boolean).join(" · "),
+        tip = [
+          e.title,
+          endpointText(e),
+          status,
+          place,
+          overlap ? "Overlaps another item" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      return `<div class="calendar-event ${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""} ${e.status === "Tentative" && !fixed(e) ? "tentative" : ""} ${overlap ? "has-conflict" : ""} ${fixed(e) ? "fixed" : ""}" data-drag-event="${e.id}" data-start="${minutes(e.start)}" data-end="${minutes(e.end)}" data-lane="${lane + 1}" draggable="${movable}">${resizable ? `<button class="resize-edge top-edge" data-edge="start" draggable="false" aria-label="Adjust start of ${esc(e.title)}" title="Drag to change start"></button>` : ""}<button class="event-open" data-event="${e.id}" title="${esc(tip)}"><span class="calendar-event-label"><span class="calendar-event-time">${esc(endpointText(e))}</span><strong>${e.projection ? esc(e.shownTime) + " " : ""}${esc(e.title)}</strong>${place ? `<small>${esc(place)}</small>` : ""}</span></button>${resizable ? `<button class="resize-edge bottom-edge" data-edge="end" draggable="false" aria-label="Adjust end of ${esc(e.title)}" title="Drag to change end"></button>` : ""}</div>`;
     });
     return `<div class="calendar-column"><h3 class="calendar-column-heading">${esc(dayLabel(day))}</h3><div class="calendar-day-grid" data-grid-day="${day}" data-lo="${lo}" data-hi="${hi}" data-lanes="${Math.max(1, laneEnds.length)}">${slots.map((m, i) => `<button class="calendar-grid-slot ${m % 60 === 0 ? "hour" : ""}" data-row="${i + 1}" data-minute="${m}" data-slot-add="${day}|${m}" aria-label="Add activity ${day} ${clockText(m)}"><span>+</span></button>`).join("")}${cards.join("")}</div></div>`;
   });
@@ -2883,10 +2905,13 @@ function bindCalendar(t) {
       (hi - lo) / 15 + 1,
       Math.max(row + 1, Math.ceil((end - lo) / 15) + 1),
     );
-    const lane = Number(card.dataset.lane);
+    const lane = Number(card.dataset.lane),
+      span = Number(card.dataset.span || 1);
     card.style.gridRow = `${row} / ${last}`;
-    card.style.gridColumn = `${lane} / ${lane + 1}`;
+    card.style.gridColumn = `${lane} / ${lane + span}`;
+    // 15 minutes: one line; 30 minutes: time and title; longer: everything.
     card.classList.toggle("compact-event", last - row === 1);
+    card.classList.toggle("short-event", last - row === 2);
   }
   function layoutLanes(
     grid,
@@ -2909,7 +2934,26 @@ function bindCalendar(t) {
         Math.ceil(item.end / 15),
         Math.floor(item.start / 15) + 1,
       );
+      item.lane = lane;
       item.card.dataset.lane = lane + 1;
+    }
+    // Widen each card into lanes to its right that are free for its whole time.
+    const rows = (item) => [
+      Math.floor(item.start / 15),
+      Math.max(Math.ceil(item.end / 15), Math.floor(item.start / 15) + 1),
+    ];
+    for (const item of cards) {
+      const [a, b] = rows(item);
+      let span = 1;
+      while (
+        item.lane + span < ends.length &&
+        !cards.some((other) => {
+          const [c, d] = rows(other);
+          return other.lane === item.lane + span && c < b && a < d;
+        })
+      )
+        span++;
+      item.card.dataset.span = span;
     }
     grid.dataset.lanes = Math.max(1, ends.length);
     grid.style.gridTemplateColumns = `repeat(${grid.dataset.lanes}, minmax(0,1fr))`;

@@ -757,6 +757,8 @@ aside > .panel {
 }
 .calendar-day-grid .calendar-event {
   position: relative;
+  padding: 0;
+  gap: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -771,12 +773,22 @@ aside > .panel {
   min-height: 0;
   overflow: hidden;
   padding: 4px 7px;
-  text-overflow: ellipsis;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
 }
 .calendar-day-grid .event-open strong {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.calendar-day-grid .calendar-event.tentative {
+  border-style: dashed;
+  border-left-style: solid;
 }
 .calendar-day-grid .event-open small {
   overflow: hidden;
@@ -789,17 +801,25 @@ aside > .panel {
   text-overflow: ellipsis;
   margin: 0 0 2px;
 }
+/* Resize handles sit over the card's top and bottom edges and show on hover. */
 .calendar-day-grid .resize-edge {
-  flex: 0 0 6px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
   padding: 0;
-  height: 6px;
-  width: 100%;
   border: 0;
   border-radius: 0;
   cursor: ns-resize;
   touch-action: none;
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
-  position: relative;
+  background: transparent;
+  z-index: 2;
+}
+.calendar-day-grid .top-edge {
+  top: 0;
+}
+.calendar-day-grid .bottom-edge {
+  bottom: 0;
 }
 .calendar-day-grid .resize-edge::after {
   content: "";
@@ -807,22 +827,61 @@ aside > .panel {
   top: 2px;
   left: calc(50% - 12px);
   width: 24px;
-  height: 2px;
+  height: 3px;
   background: var(--accent);
   border-radius: 2px;
+  opacity: 0;
 }
-.calendar-day-grid .resize-edge:hover,
-.calendar-day-grid .resize-edge:focus-visible {
-  background: var(--accent);
+.calendar-day-grid .calendar-event:hover .resize-edge::after,
+.calendar-day-grid .resize-edge:focus-visible::after {
+  opacity: 0.8;
+}
+.calendar-day-grid .resize-edge:hover {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* Keep a long item's label in view while scrolling past it (clip, not
+   hidden, so the card doesn't become its own scroll container). */
+.calendar-day-grid .calendar-event,
+.calendar-day-grid .event-open {
+  overflow: clip;
+}
+.calendar-event-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: sticky;
+  top: 44px;
+}
+.calendar-day-grid .compact-event .calendar-event-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  position: static;
 }
 .calendar-day-grid .compact-event .event-open {
-  padding: 0 5px;
-  line-height: 16px;
+  padding: 0 6px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
+  white-space: nowrap;
 }
-.calendar-day-grid .compact-event .calendar-event-time,
-.calendar-day-grid .compact-event small {
+.calendar-day-grid .compact-event .calendar-event-time {
+  margin: 0;
+  flex-shrink: 0;
+}
+.calendar-day-grid .compact-event strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.calendar-day-grid .compact-event small,
+.calendar-day-grid .short-event small {
   display: none;
+}
+.calendar-day-grid .short-event strong {
+  -webkit-line-clamp: 1;
 }
 .view-actions button:disabled {
   opacity: 0.4;
@@ -2546,7 +2605,6 @@ body.light .event-status-toggle.cancelled {
     align-self: stretch;
   }
   .calendar-day-grid .event-open {
-    display: block;
     min-width: 0;
   }
   .calendar-day-grid .calendar-event.flight {
