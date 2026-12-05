@@ -27,7 +27,7 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 | `WAYPOINT_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
 | `WAYPOINT_AI_MAX_CONTEXT` | Largest context window (tokens) to request from Ollama; requests are sized to the prompt | `32768` |
 | `WAYPOINT_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
-| `WAYPOINT_ADDRESS_DATA` | Address reference CSV | sample file in `fixtures/` |
+| `WAYPOINT_ADDRESS_SEARCH_URL` | Live address search (a Photon `/api` endpoint), or `off` | `https://photon.komoot.io/api/` |
 
 Administrators can change all of the AI settings in the app (dashboard → **AI settings**); saved settings override the environment variables. Each AI task can use the default model, a specific installed model, or **Auto**. Auto sends the router name if one is set, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task. Without a reachable model service, the app still works and AI features say the model is unavailable.
 
@@ -60,7 +60,7 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 - **Trip assistant:** ask about a trip, or ask for help preparing ("Help me prepare for my meeting with the mayor"). The local AI uses the trip's agenda, hotel stays, travelers and documents (favoring files attached to the item you ask about), keeps general knowledge in a separate labeled section, and links to the items it used. It only reads; it never changes the trip.
 - **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library), and there are no live flight or address lookups. See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library), and there's no live flight lookup yet. See `docs/HANDOFF.md`.
 
 ## Project layout
 
@@ -75,7 +75,8 @@ Known gaps (being worked on): no real portal sign-in yet (a development account 
 | `doc_worker.py` | Background queue that processes uploaded documents one at a time |
 | `assistant.py` | Trip assistant: builds the trip context, asks the model, checks citations |
 | `book_export.py` | Word (.docx) trip-book export |
-| `location_reference.py` | Offline city/address autocomplete |
+| `location_reference.py` | Offline city catalog (names and time zones) |
+| `address_search.py` | Live address and place search (Photon, OpenStreetMap data) |
 | `sample_data.py` | Sample documents for the sample trip in a brand-new development database |
 | `seed_*.py`, `fixtures/` | Sample data generators, for tests only |
 | `static/` | Single-page frontend (`index.html`, `app.js`, `style.css`) |

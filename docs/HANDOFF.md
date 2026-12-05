@@ -18,7 +18,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Change history | **Decided 2026-12-04:** the sidebar panel is hidden as an experiment ("hide it and see if we miss it"). Changes are still recorded; the "New changes" banner opens a review dialog, and a small "Change history" button sits beside Delete trip. |
 | Administrators | See and manage everything, including all trip details (implemented in step 2). |
 | AI | Local models on the user's or host's hardware. Admins choose the model service and a model per task, or Auto (implemented in step 4a). The host server has a model-routing agent; its exact interface is still unknown. |
-| External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. Providers still to be chosen. |
+| External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. **Address search (2026-12-04):** Photon (photon.komoot.io, OpenStreetMap data, no key), called from the server; switchable with `WAYPOINT_ADDRESS_SEARCH_URL`. Flight provider still to be chosen. |
 | Email ingestion | Dropped; manual upload and pasted text remain. |
 | Legacy single-user app | Retired. Its code path (`WAYPOINT_ACCESS_DEMO=0`, `instance/waypoint.db`) is still present and is scheduled for removal. |
 | Name | A new Hawaiian-flavored name is under discussion (candidates: Holoholo, Huakaʻi). |
@@ -45,7 +45,8 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Agenda items from documents | Working (needs a reachable model service): see Documents above. Long documents are read in 8,000-character parts, up to 48,000 characters. Missing hotel times default to 15:00/11:00 and missing end times to one hour. Cities resolve to trip destinations or the city catalog using state/country when given; an unqualified name picks the most populous match. |
 | Image reading (vision) | Working for PNG/JPEG/WEBP and for scanned PDFs whose pages are JPEG or plain RGB/gray images (up to 10 pages); other PDF image encodings would need an imaging library (Pillow) |
 | Live flight lookup and status | Not implemented (the "Find flight" button reports it isn't configured) |
-| Address and place search | Not implemented; manual entry only |
+| Address and place search | Working: suggestions as you type in Address / location fields, nearby results first; typed text always accepted. Needs internet; quietly shows nothing if the service is unreachable. |
+| City and time zone for new items | Working: inferred from the itinerary (hotel stay covering the time, else last arrival, else next departure; local rides ignored) or from a trip city named in the address; shown as "In City (zone)" with Change city. The document reader uses the same rule when a document gives no city. |
 | Cloudflare Access sign-in | Not implemented |
 
 ### Retention rules
@@ -84,7 +85,7 @@ Still to remove:
    - 4d. **Image reading** (done): vision model for images and scanned PDFs (`intake.transcribe`).
    - Then (2026-12-04): documents redesigned to work without review (`doc_reader.py`, `doc_worker.py`); `agenda_draft.py` and preparation suggestions retired; delegation added.
    - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
-5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
+5. **Live data:** address and place search done (Photon). Flight lookup and status still to do; provider choice and API keys come from the user.
 6. **Rename and polish.** New name decided 2026-12-04: **Hoku** (replacing Waypoint). Not started: covers the app's visible name, page titles, the trip book, docs and code names (environment variables such as `WAYPOINT_*`, local storage keys), and possibly the GitHub repository name, which needs the user's go-ahead.
 
 Other open requirements to discuss: partial-trip sharing, traveler-specific confirmation numbers, consolidating change history, remaining calendar and trip-book improvements, and production hosting (storage and backups).

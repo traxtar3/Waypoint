@@ -73,7 +73,7 @@ Rules:
 - Flights: one item per flight leg, titled like "China Airlines CI 1 to Taipei". start = departure, end = arrival. city = departure city, arrival_city = arrival city, airports as IATA codes, carrier = airline name, flight_number like "UA 123".
 - Hotels and other lodging: one item per stay, kind "Lodging", title = property name, start = check-in, end = check-out.
 - Car rentals: separate "Car rental" items for pick-up and drop-off.
-- city is the city where the item happens, with state or region and country when you can tell, such as "Naha, Okinawa, Japan" or "Melbourne, Florida, United States".
+- city is the city where the item happens, with state or region and country when you can tell, such as "Naha, Okinawa, Japan" or "Melbourne, Florida, United States". Only give a city when the document states or clearly implies it (an address, venue or airport); otherwise leave it empty. Never fill in the trip's main destination as a guess.
 - location is the venue, address or meeting point. notes holds short useful extras (seat, room type, what to bring), not repeated details.
 """
 
@@ -434,19 +434,14 @@ def _build(db, trip, item, types, doc_name):
         pass  # A trip without destinations can hold items without time zones.
     elif not origin or not destination:
         missing = item.get("city") if not origin else item.get("arrival_city")
-        if (
-            not missing
-            and kind != "Flight"
-            and len(
-                db.execute(
-                    "SELECT id FROM destinations WHERE trip_id=?", (tid,)
-                ).fetchall()
-            )
-            == 1
-        ):
-            origin = destination = db.execute(
-                "SELECT * FROM destinations WHERE trip_id=?", (tid,)
-            ).fetchone()
+        # No city in the document: use where the itinerary says you are then.
+        here = (
+            itinerary.city_at(db, tid, day, start)
+            if not missing and kind != "Flight"
+            else None
+        )
+        if here:
+            origin = destination = here
         else:
             problems.append(
                 f"Couldn't find the city “{missing}”" if missing else "No city given"

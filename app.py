@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, parse_qs
 import ai
 import itinerary
 import intake
+import address_search
 import doc_reader
 import doc_worker
 import assistant
@@ -879,6 +880,15 @@ class Handler(BaseHTTPRequestHandler):
                             return self.send(200, {"ok": True})
                         if rights == "read":
                             return self.send(403, {"error": "Read-only access"})
+                if path == "/api/address-search":
+                    return self.send(
+                        200,
+                        {
+                            "matches": address_search.search(
+                                p.get("query"), p.get("city")
+                            )
+                        },
+                    )
                 if path == "/api/location-reference":
                     return self.send(
                         200,

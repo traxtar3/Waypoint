@@ -540,5 +540,30 @@ class CityMatchTest(unittest.TestCase):
         self.assertEqual(doc_reader._place(db, 1, "Springfield, Nowhere"), (None, None))
 
 
+class CityAtTest(unittest.TestCase):
+    def test_where_you_are_follows_the_itinerary(self):
+        import sqlite3
+
+        import itinerary
+
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.executescript(
+            """CREATE TABLE destinations(id INTEGER PRIMARY KEY, trip_id INT, name TEXT, zone TEXT, position INT);
+            CREATE TABLE hotel_stays(id INTEGER PRIMARY KEY, trip_id INT, destination_id INT, checkin_day TEXT, checkin_time TEXT, checkout_day TEXT, checkout_time TEXT, status TEXT DEFAULT 'Confirmed', deleted_at TEXT);
+            CREATE TABLE events(id INTEGER PRIMARY KEY, trip_id INT, kind TEXT, day TEXT, start TEXT, end_day TEXT, end TEXT, origin_id INT, destination_id INT, status TEXT DEFAULT 'Confirmed', deleted_at TEXT);
+            INSERT INTO destinations VALUES(1,1,'Honolulu','Pacific/Honolulu',1),(2,1,'Atlanta','America/New_York',2),(3,1,'Cocoa Beach','America/New_York',3);
+            INSERT INTO events(trip_id,kind,day,start,end_day,end,origin_id,destination_id) VALUES
+              (1,'Transit','2026-12-05','14:50','2026-12-05','15:50',3,3),
+              (1,'Flight','2026-12-05','16:59','2026-12-06','06:31',1,2);
+            INSERT INTO hotel_stays(trip_id,destination_id,checkin_day,checkin_time,checkout_day,checkout_time) VALUES(1,3,'2026-12-07','15:00','2026-12-10','11:00');"""
+        )
+        where = lambda d, t: itinerary.city_at(db, 1, d, t)["name"]
+        # Before the first flight: its departure city (a local ride doesn't count).
+        self.assertEqual(where("2026-12-05", "09:00"), "Honolulu")
+        self.assertEqual(where("2026-12-06", "12:00"), "Atlanta")
+        self.assertEqual(where("2026-12-08", "12:00"), "Cocoa Beach")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -200,6 +200,42 @@ def destination_for(db, tid, value):
     return row
 
 
+def city_at(db, tid, day, time="00:00"):
+    """The trip destination you're in at a local date and time, from the itinerary.
+
+    A hotel stay covering that time, else the arrival city of the last trip
+    between cities before it, else the departure city of the next one. Mirrors
+    cityAt() in static/app.js. Returns a destination row or None.
+    """
+    rows = db.execute(
+        "SELECT * FROM destinations WHERE trip_id=? ORDER BY position,id", (tid,)
+    ).fetchall()
+    if len(rows) <= 1:
+        return rows[0] if rows else None
+    by_id = {r["id"]: r for r in rows}
+    moment = f"{day}T{time}"
+    stays = {
+        r["destination_id"]
+        for r in db.execute(
+            "SELECT destination_id FROM hotel_stays WHERE trip_id=? AND deleted_at IS NULL AND status!='Cancelled' AND destination_id IS NOT NULL AND checkin_day||'T'||checkin_time<=? AND ?<checkout_day||'T'||checkout_time",
+            (tid, moment, moment),
+        )
+    }
+    if len(stays) == 1:
+        return by_id.get(stays.pop())
+    legs = db.execute(
+        "SELECT origin_id,destination_id,day||'T'||start AS leaves,COALESCE(end_day,day)||'T'||end AS arrives FROM events WHERE trip_id=? AND deleted_at IS NULL AND status!='Cancelled' AND kind IN ('Flight','Transportation','Transit') AND origin_id IS NOT NULL AND destination_id IS NOT NULL AND origin_id!=destination_id",
+        (tid,),
+    ).fetchall()
+    before = [l for l in legs if l["arrives"] <= moment]
+    if before:
+        return by_id.get(max(before, key=lambda l: l["arrives"])["destination_id"])
+    after = [l for l in legs if l["leaves"] >= moment]
+    if after:
+        return by_id.get(min(after, key=lambda l: l["leaves"])["origin_id"])
+    return None
+
+
 def summary_destinations(db, tid):
     return " · ".join(
         r["name"]
@@ -240,7 +276,11 @@ def normalize_event(db, trip, p, types):
         ).fetchone()
     ):
         if not sz or not ez:
-            raise ValueError("Select cities or enter time zones for both endpoints")
+            raise ValueError(
+                "Choose the departure and arrival cities"
+                if kind in {"Flight", "Transportation", "Transit"}
+                else "Choose the city for this item so its time zone is known"
+            )
         if kind == "Flight" and not (origin and destination):
             raise ValueError("Choose departure and arrival cities for the flight")
     sf, ef = fold_value(p.get("start_fold")), fold_value(p.get("end_fold"))

@@ -204,7 +204,7 @@ function modal(title, fields, handler, actionLabel = "Save") {
   $("#close").setAttribute("aria-label", "Discard changes");
   if (!dialog.open) dialog.showModal();
   const address = $("#form").elements.location;
-  if (address?.type === "text") bindLocationReference(address, "address");
+  if (address?.type === "text") bindAddressSearch(address);
 }
 function outsideDialog(e) {
   const r = dialog.getBoundingClientRect();
@@ -536,6 +536,72 @@ function bindLocationReference(input, kind, onMatch = () => {}) {
     }
   });
 }
+// Live address search (through Waypoint's server). Results near the item's
+// selected trip city come first. Typing freely always works.
+function bindAddressSearch(input) {
+  const list = document.createElement("div");
+  list.className = "location-reference-results";
+  list.hidden = true;
+  input.after(list);
+  input.autocomplete = "off";
+  let timer,
+    seq = 0;
+  const close = () => {
+    list.hidden = true;
+    list.replaceChildren();
+  };
+  const cityName = () => {
+    const form = input.form,
+      id = (form?.elements.origin_id || form?.elements.destination_id)?.value;
+    return (
+      (active?.destinations || []).find((d) => String(d.id) === String(id))
+        ?.name || ""
+    );
+  };
+  input.addEventListener("input", (e) => {
+    if (e.isTrusted === false && input.dataset.picked) return;
+    delete input.dataset.picked;
+    clearTimeout(timer);
+    const q = input.value.trim(),
+      current = ++seq;
+    if (q.length < 3) return close();
+    timer = setTimeout(async () => {
+      try {
+        const r = await api("/api/address-search", {
+          query: q,
+          city: cityName(),
+        });
+        if (current !== seq || !input.isConnected) return;
+        list.replaceChildren();
+        for (const row of r.matches) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = row.label;
+          b.addEventListener("mousedown", (ev) => ev.preventDefault());
+          b.addEventListener("click", () => {
+            ++seq;
+            input.dataset.picked = "1";
+            input.value = row.label;
+            close();
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          list.append(b);
+        }
+        list.hidden = !r.matches.length;
+      } catch {
+        if (current === seq) close();
+      }
+    }, 350);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !list.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+  input.addEventListener("blur", () => setTimeout(close, 150));
+}
 function bindCityInput(row) {
   const input = row.querySelector("[data-city]"),
     manual = row.querySelector("[data-zone]"),
@@ -596,8 +662,62 @@ function foldField(name, label, value) {
 function cityField(name, label, value = "", required = false) {
   return `<label>${esc(label)}<select name="${name}" ${required ? "required" : ""}><option value="">${required ? "Choose city" : "Not set"}</option>${(active?.destinations || []).map((d) => `<option value="${d.id}" ${String(value) === String(d.id) ? "selected" : ""}>${esc(d.name)} · ${esc(d.zone)}</option>`).join("")}</select></label>`;
 }
+// Which trip city you're in at a local date and time, from the itinerary:
+// a hotel stay covering that time, else the last arrival before it, else the
+// departure city of the next leg (local trips within one city don't count).
+// Mirrors itinerary.city_at(). Returns a destination id as a string, or "".
+function cityAt(date, time = "00:00", excludeStay = null) {
+  const cities = active?.destinations || [];
+  if (!date || !cities.length) return "";
+  if (cities.length === 1) return String(cities[0].id);
+  const moment = date + "T" + time;
+  const stays = (active.hotel_stays || []).filter(
+    (s) =>
+      s.id !== excludeStay &&
+      s.status !== "Cancelled" &&
+      s.destination_id &&
+      s.checkin_day + "T" + s.checkin_time <= moment &&
+      moment < s.checkout_day + "T" + s.checkout_time,
+  );
+  const planned = [...new Set(stays.map((s) => String(s.destination_id)))];
+  if (planned.length === 1) return planned[0];
+  const legs = (active.events || [])
+    .filter(
+      (e) =>
+        ["Flight", "Transportation", "Transit"].includes(e.kind) &&
+        e.status !== "Cancelled" &&
+        e.origin_id &&
+        e.destination_id &&
+        e.origin_id !== e.destination_id,
+    )
+    .map((e) => ({
+      from: String(e.origin_id),
+      to: String(e.destination_id),
+      leaves: e.day + "T" + e.start,
+      arrives: (e.end_day || e.day) + "T" + e.end,
+    }));
+  const arrived = legs
+    .filter((l) => l.arrives <= moment)
+    .sort((x, y) => (x.arrives < y.arrives ? -1 : 1))
+    .pop();
+  if (arrived) return arrived.to;
+  const next = legs
+    .filter((l) => l.leaves >= moment)
+    .sort((x, y) => (x.leaves < y.leaves ? -1 : 1))[0];
+  return next ? next.from : "";
+}
+// A trip city named in an address ("Cocoa" or "1 Main St, Cocoa Beach").
+function cityInAddress(address) {
+  const text = (address || "").trim().toLowerCase();
+  if (text.length < 4) return "";
+  const hits = (active?.destinations || []).filter((c) => {
+    const base = c.name.split(/,| \(/)[0].trim().toLowerCase();
+    return base.length > 2 && (text.includes(base) || base.startsWith(text));
+  });
+  return hits.length === 1 ? String(hits[0].id) : "";
+}
 function suggestedCityField(name, value = "") {
-  return `<div class="suggested-city"><small id="city-suggestion" class="muted"></small><details id="city-fallback"><summary>Time zone options</summary>${cityField(name, "City", value)}</details></div>`;
+  return `<div class="suggested-city"><span id="city-suggestion"></span><details id="city-fallback"><summary>Change city</summary>${cityField(name, "City", value)}</details></div>`;
 }
 function bindSuggestedCity(name, dateField, timeField, excludeStay) {
   const form = $("#form"),
@@ -605,53 +725,35 @@ function bindSuggestedCity(name, dateField, timeField, excludeStay) {
     status = $("#city-suggestion"),
     fallback = $("#city-fallback");
   if (!select) return;
-  let override = false;
   const cities = active.destinations || [];
   const original = select.value;
+  let override = false;
+  const show = () => {
+    const c = cities.find((x) => String(x.id) === select.value);
+    status.innerHTML = c
+      ? `In <strong>${esc(c.name)}</strong> <span class="muted">(${esc(c.zone)})</span>`
+      : '<span class="muted">Which city is this in? It sets the time zone.</span>';
+    fallback.hidden = !cities.length || (!!c && cities.length === 1);
+    fallback.querySelector("summary").textContent = c ? "Change city" : "City";
+    if (!c) fallback.open = true;
+  };
   function update() {
-    if (override) return;
-    const address = (form.elements.location?.value || "").toLowerCase(),
-      date = form.elements[dateField]?.value || "",
-      time = form.elements[timeField]?.value || "00:00",
-      moment = date + "T" + time;
-    const matches = cities.filter((c) => {
-      const base = c.name.split(/,| \(/)[0].trim().toLowerCase();
-      return base.length > 2 && address.includes(base);
-    });
-    const stays = (active.hotel_stays || []).filter(
-      (s) =>
-        s.id !== excludeStay &&
-        s.status !== "Cancelled" &&
-        s.checkin_day + "T" + s.checkin_time <= moment &&
-        moment < s.checkout_day + "T" + s.checkout_time,
-    );
-    const planned = [...new Set(stays.map((s) => String(s.destination_id)))];
-    let choice =
-      matches.length === 1
-        ? String(matches[0].id)
-        : matches.length > 1
-          ? ""
-          : original ||
-            (cities.length === 1
-              ? String(cities[0].id)
-              : planned.length === 1
-                ? planned[0]
-                : "");
-    select.value = choice;
-    const selected = cities.find((c) => String(c.id) === choice);
-    status.textContent = selected
-      ? ""
-      : !cities.length
-        ? ""
-        : "Choose the location if it cannot be inferred.";
-    fallback.hidden =
-      cities.length === 0 || (!!selected && cities.length === 1);
-    fallback.open = !selected && cities.length > 0;
+    if (!override) {
+      const address = form.elements.location?.value || "";
+      select.value =
+        cityInAddress(address) ||
+        original ||
+        cityAt(
+          form.elements[dateField]?.value,
+          form.elements[timeField]?.value,
+          excludeStay,
+        );
+    }
+    show();
   }
   select.addEventListener("change", () => {
     override = true;
-    const c = cities.find((x) => String(x.id) === select.value);
-    status.textContent = c ? "" : "Location not assigned";
+    show();
   });
   [
     form.elements.location,
@@ -1844,12 +1946,20 @@ function detailedEventModal(e = {}) {
     !before && (active.destinations || []).length === 1
       ? active.destinations[0]
       : null;
+  // New items start from where the itinerary says you are at that time.
+  const here = before
+    ? null
+    : (active.destinations || []).find(
+        (d) =>
+          String(d.id) ===
+          cityAt(e.day || active.start_date, e.start || "09:00"),
+      );
   const startFields =
-    cityField("origin_id", "Departure city", e.origin_id || sole?.id) +
+    cityField("origin_id", "Departure city", e.origin_id || here?.id) +
     field("day", "Departure date", "date", e.day || active.start_date) +
     field("start", "Departure local time", "time", e.start || "09:00") +
     "<details><summary>Advanced time settings</summary>" +
-    zoneField("start_zone", "Start time zone", e.start_zone || sole?.zone) +
+    zoneField("start_zone", "Start time zone", e.start_zone || here?.zone) +
     foldField("start_fold", "Start repeated hour", e.start_fold) +
     "</details>";
   const endFields =
