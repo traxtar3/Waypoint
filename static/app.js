@@ -1240,7 +1240,7 @@ async function aiSettings() {
   };
   modal(
     "AI settings",
-    `<p class="muted">Choose the model service and which model each task uses. <strong>Auto</strong> sends the router name below if you set one, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task.</p>
+    `<p class="muted">Choose the model service and which model each task uses. <strong>Auto</strong> sends the router name below if you set one, so a model-routing service on the host can choose; otherwise Hoku picks the largest installed model that can do the task.</p>
     <label>Model service<select name="ai_api">${option("ollama", "Ollama", cfg.api)}${option("openai", "OpenAI-compatible (routers, vLLM, LM Studio…)", cfg.api)}</select></label>
     <label>Address<input name="ai_url" value="${esc(cfg.url)}" placeholder="http://127.0.0.1:11434" autocomplete="off"></label>
     <label>API key<input name="ai_key" type="password" autocomplete="new-password" placeholder="${cfg.api_key_set ? "Saved · leave blank to keep" : "Optional"}"></label>
@@ -1652,9 +1652,10 @@ async function dashboard(page = "home") {
               ? !["Complete", "Cancelled"].includes(t.state)
               : t.state === dashboardFilter)),
     );
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button><button id="flight-settings">Flight data</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
   if ($("#manage-users")) $("#manage-users").onclick = manageUsers;
   if ($("#ai-settings")) $("#ai-settings").onclick = aiSettings;
+  if ($("#flight-settings")) $("#flight-settings").onclick = flightSettings;
   if ($("#demo-scope"))
     $("#demo-scope").onchange = (e) => {
       const value = e.target.value;
@@ -1760,25 +1761,77 @@ function chooseItem(e = {}) {
     );
 }
 function flightLookupModal(e = {}) {
+  let found = [],
+    searched = "";
+  const key = () => {
+    const f = $("#form").elements;
+    return [f.day.value, f.carrier.value, f.flight_number.value].join("|");
+  };
+  const when = (day, time) => `${dayLabel(day)} ${time}`;
+  const render = () => {
+    const box = $("#flight-results");
+    if (!found.length) {
+      box.innerHTML =
+        '<p class="muted">No flight with that number departs on that date. Check the airline code and date, or enter the details manually.</p>';
+      return;
+    }
+    box.innerHTML = found
+      .map(
+        (f, i) =>
+          `<label class="flight-choice"><input type="radio" name="flight_choice" value="${i}" ${i === 0 ? "checked" : ""}><span><strong>${esc(f.flight_number)} · ${esc(f.departure_airport)} → ${esc(f.arrival_airport)}</strong><small>${esc(f.departure_city)} ${esc(when(f.day, f.start))} → ${esc(f.arrival_city)} ${esc(when(f.end_day, f.end))} (local times)${f.aircraft_type ? ` · ${esc(f.aircraft_type)}` : ""}${f.status?.cancelled ? " · Cancelled" : ""}</small></span></label>`,
+      )
+      .join("");
+    $('#form button[type="submit"]').textContent = "Add flight";
+  };
   modal(
     "Add flight",
     field("day", "Departure date", "date", e.day || active.start_date) +
-      field("carrier", "Airline", "text", e.carrier) +
+      field("carrier", "Airline code", "text", e.carrier) +
       field("flight_number", "Flight number", "text", e.flight_number) +
       field(
         "confirmation_number",
-        "Confirmation number",
+        "Confirmation number (optional)",
         "text",
         e.confirmation_number,
       ) +
-      '<p class="muted">Flight schedule lookup is not connected in this local prototype.</p><button type="button" id="manual-flight">Enter flight details manually</button>',
-    async () => {
-      throw Error(
-        "Live flight lookup is not configured. Choose manual entry to continue.",
-      );
+      '<div id="flight-results" role="status"></div><p class="muted">Times come from FlightAware: live data from two days before departure, published airline schedules further ahead.</p><button type="button" id="manual-flight">Enter flight details manually</button>',
+    async (data) => {
+      if (searched !== key() || data.flight_choice === undefined) {
+        $("#flight-results").innerHTML =
+          '<p class="muted">Looking up the flight…</p>';
+        searched = "";
+        const r = await api(`/api/trips/${active.id}/flight-lookup`, {
+          carrier: data.carrier,
+          flight_number: data.flight_number,
+          day: data.day,
+        }).catch((err) => {
+          $("#flight-results").innerHTML = "";
+          throw err;
+        });
+        found = r.flights;
+        searched = key();
+        render();
+        // An empty message keeps the form open to choose a flight.
+        throw Error("");
+      }
+      await api(`/api/trips/${active.id}/flights`, {
+        flight: found[Number(data.flight_choice)],
+        confirmation_number: data.confirmation_number,
+      });
+      await trip(active.id);
     },
     "Find flight",
   );
+  const f = $("#form").elements;
+  f.carrier.placeholder = "UA";
+  f.flight_number.placeholder = "325";
+  for (const name of ["day", "carrier", "flight_number"])
+    f[name].addEventListener("input", () => {
+      if (searched === key()) return;
+      found = [];
+      $("#flight-results").innerHTML = "";
+      $('#form button[type="submit"]').textContent = "Find flight";
+    });
   $("#manual-flight").onclick = () =>
     detailedEventModal({
       ...e,
@@ -1786,6 +1839,76 @@ function flightLookupModal(e = {}) {
       kind: "Flight",
       manual: true,
     });
+}
+async function flightSettings() {
+  let cfg;
+  try {
+    cfg = await api("/api/admin/flight-data");
+  } catch (err) {
+    $("#notice").textContent = err.message;
+    return;
+  }
+  modal(
+    "Flight data",
+    `<p class="muted">Flight lookup and live status use FlightAware AeroAPI. Create a key on FlightAware's AeroAPI page (the Personal tier includes a free monthly allowance) and paste it here. The key stays on this server.</p>
+    <label>AeroAPI key<input name="flight_key" type="password" autocomplete="new-password" placeholder="${cfg.api_key_set ? "Saved · leave blank to keep" : "Not set"}"></label>
+    ${cfg.api_key_set ? '<label class="checkbox-label"><input type="checkbox" name="flight_clear_key"> Remove the saved key</label>' : ""}`,
+    async (data) => {
+      await api("/api/admin/flight-data", {
+        api_key: data.flight_key || "",
+        clear_api_key: data.flight_clear_key === "on",
+      });
+    },
+  );
+}
+async function flightStatus(e) {
+  const box = $("#flight-live");
+  box.innerHTML = '<p class="muted">Checking FlightAware…</p>';
+  let r;
+  try {
+    r = await api(`/api/trips/${active.id}/flight-status`, { id: e.id });
+  } catch (err) {
+    box.innerHTML = `<p class="conflict">${esc(err.message)}</p>`;
+    return;
+  }
+  if (!r.available) {
+    box.innerHTML =
+      '<p class="muted">Live status starts two days before departure.</p>';
+    return;
+  }
+  const f = r.flight;
+  if (!f) {
+    box.innerHTML =
+      '<p class="muted">FlightAware has no live record of this flight on this date.</p>';
+    return;
+  }
+  const s = f.status,
+    delay = (m) =>
+      m > 0 ? ` (${m} min late)` : m < 0 ? ` (${-m} min early)` : "",
+    spot = (terminal, gate) =>
+      [terminal && `Terminal ${terminal}`, gate && `Gate ${gate}`]
+        .filter(Boolean)
+        .join(" · ") || "Gate not posted",
+    changes = {};
+  for (const k of [
+    "departure_terminal",
+    "departure_gate",
+    "arrival_terminal",
+    "arrival_gate",
+  ])
+    if (f[k] && f[k] !== (e[k] || "")) changes[k] = f[k];
+  box.innerHTML = `<p><strong>${esc(s.cancelled ? "Cancelled" : s.summary || "Scheduled")}</strong></p><p>Departs ${esc(f.departure_airport)} ${esc(s.departure.time ? `${dayLabel(s.departure.day)} ${s.departure.time}` : "time not posted")}${esc(delay(s.departure_delay_min))} · ${esc(spot(f.departure_terminal, f.departure_gate))}</p><p>Arrives ${esc(f.arrival_airport)} ${esc(s.arrival.time ? `${dayLabel(s.arrival.day)} ${s.arrival.time}` : "time not posted")}${esc(delay(s.arrival_delay_min))} · ${esc(spot(f.arrival_terminal, f.arrival_gate))}</p>${active.can_edit !== false && Object.keys(changes).length ? '<button type="button" id="flight-live-apply">Save the new gates and terminals</button>' : ""}`;
+  $("#flight-live-apply")?.addEventListener("click", async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      await api(`/api/trips/${active.id}/events`, { id: e.id, ...changes });
+      await trip(active.id);
+      eventDetails(e.id);
+    } catch (err) {
+      ev.currentTarget.disabled = false;
+      $("#error").textContent = err.message;
+    }
+  });
 }
 async function saveEvent(data, before) {
   const tid = active.id;
@@ -2382,11 +2505,12 @@ function eventDetails(eventId) {
         : `<div class="detail-times">${timeBlock("Start", e.day, e.start, e.start_zone)}${timeBlock("End", e.end_day || e.day, e.end, e.end_zone)}</div>`;
   modal(
     stay?.title || e.title,
-    `<div class="event-detail-heading"><span class="status">${esc(e.kind)}</span>${t.can_edit !== false ? `${isMoment(e) ? "" : `<button type="button" class="status event-status-toggle ${esc(e.status.toLowerCase())}" id="detail-status" title="Click to cycle status" aria-label="${esc(e.status)}; click to change status">${esc(e.status)}</button>`}<button type="button" id="detail-edit">Edit</button><button type="button" class="danger" id="detail-delete">Delete</button>` : `<span class="status event-status-toggle ${esc(e.status.toLowerCase())}">${esc(e.status)}</span>`}</div><section class="event-detail-section"><h3>Primary details</h3>${needsFile(t, e) ? '<p class="file-needed">File needed: attach it under Documents below.</p>' : ""}${schedule}${stay?.location || e.location ? `<p>${mapLink(stay?.location || e.location)}</p>` : ""}${confirmationLine(stay?.confirmation_number || e.confirmation_number)}${stay?.notes || e.notes ? `<h4>Notes</h4><p class="detail-notes">${esc(stay?.notes || e.notes)}</p>` : ""}</section><section class="event-detail-section"><div class="section-head"><h3>Documents</h3>${t.can_edit !== false ? '<button type="button" id="attach-event-doc" class="primary">+ Attach document</button>' : ""}</div>${docs.length ? docs.map((d) => `<div class="event-attachment"><div><strong>${esc(d.title || d.filename)}</strong><small class="muted">${esc(d.filename)}</small></div><button type="button" data-event-doc="${d.id}">Open</button>${t.can_edit !== false ? `<button type="button" class="danger" data-event-remove="${d.id}">Remove</button>` : ""}</div>`).join("") : '<p class="muted">No documents attached to this agenda item.</p>'}</section>`,
+    `<div class="event-detail-heading"><span class="status">${esc(e.kind)}</span>${t.can_edit !== false ? `${isMoment(e) ? "" : `<button type="button" class="status event-status-toggle ${esc(e.status.toLowerCase())}" id="detail-status" title="Click to cycle status" aria-label="${esc(e.status)}; click to change status">${esc(e.status)}</button>`}<button type="button" id="detail-edit">Edit</button><button type="button" class="danger" id="detail-delete">Delete</button>` : `<span class="status event-status-toggle ${esc(e.status.toLowerCase())}">${esc(e.status)}</span>`}</div><section class="event-detail-section"><h3>Primary details</h3>${needsFile(t, e) ? '<p class="file-needed">File needed: attach it under Documents below.</p>' : ""}${schedule}${e.kind === "Flight" && e.flight_number ? '<div class="flight-live"><button type="button" id="flight-live-check">Check live status</button><div id="flight-live" role="status"></div></div>' : ""}${stay?.location || e.location ? `<p>${mapLink(stay?.location || e.location)}</p>` : ""}${confirmationLine(stay?.confirmation_number || e.confirmation_number)}${stay?.notes || e.notes ? `<h4>Notes</h4><p class="detail-notes">${esc(stay?.notes || e.notes)}</p>` : ""}</section><section class="event-detail-section"><div class="section-head"><h3>Documents</h3>${t.can_edit !== false ? '<button type="button" id="attach-event-doc" class="primary">+ Attach document</button>' : ""}</div>${docs.length ? docs.map((d) => `<div class="event-attachment"><div><strong>${esc(d.title || d.filename)}</strong><small class="muted">${esc(d.filename)}</small></div><button type="button" data-event-doc="${d.id}">Open</button>${t.can_edit !== false ? `<button type="button" class="danger" data-event-remove="${d.id}">Remove</button>` : ""}</div>`).join("") : '<p class="muted">No documents attached to this agenda item.</p>'}</section>`,
     async () => {},
   );
   $('#form button[type="submit"]').hidden = true;
   $("#detail-edit")?.addEventListener("click", () => eventModal(e));
+  $("#flight-live-check")?.addEventListener("click", () => flightStatus(e));
   $("#attach-event-doc")?.addEventListener("click", () =>
     attachEventDocument(e),
   );

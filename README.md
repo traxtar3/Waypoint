@@ -29,6 +29,7 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 | `HOKU_AI_TIMEOUT` | Seconds to wait for a model reply | `120` |
 | `HOKU_AI_MAX_CONTEXT` | Largest context window (tokens) to request from Ollama; requests are sized to the prompt | `32768` |
 | `HOKU_CITY_DATA` | City/time-zone reference file (CSV `label,city,zone`, or GeoNames `.txt`/`.tsv`/`.zip`) | `reference-data/cities500.zip` if present |
+| `HOKU_FLIGHTAWARE_KEY` | FlightAware AeroAPI key for flight lookup and status (an admin can also enter it under Flight data, which takes precedence) | none |
 | `HOKU_ADDRESS_SEARCH_URL` | Live address search (a Photon `/api` endpoint), or `off` | `https://photon.komoot.io/api/` |
 
 Settings named `WAYPOINT_*` from before the rename still work.
@@ -56,7 +57,7 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 ## What it does today
 
 - **Trips:** create and edit trips, set status (Proposed, Planning, Ready, In progress, Complete, Cancelled), and filter the dashboard. Each trip gets a unique six-character reference code. Deleted trips can be restored for 180 days.
-- **Itinerary:** multiple destinations with automatic time zones, flights with separate departure and arrival dates and zones, linked hotel check-in/check-out, plus restaurants, tours, car rentals and other events, and Notes: a moment with no duration ("Change clothes"), optionally a placeholder showing "File needed" until a document is attached (a facility map). List, calendar (drag to move or resize) and reservations views, overlap warnings, and change history (behind the "New changes" banner and a Change history button).
+- **Itinerary:** multiple destinations with automatic time zones, flights with separate departure and arrival dates and zones, linked hotel check-in/check-out, flight lookup by airline and number (FlightAware AeroAPI: live data from two days before departure, published schedules up to a year ahead) with live status, gates and delays, plus restaurants, tours, car rentals and other events, and Notes: a moment with no duration ("Change clothes"), optionally a placeholder showing "File needed" until a document is attached (a facility map). List, calendar (drag to move or resize) and reservations views, overlap warnings, and change history (behind the "New changes" banner and a Change history button).
 - **People:** trip owners share with individual Editor or Read only access. Admins have full access to every trip and can add, deactivate, remove, promote and demote users. Each person can mark changes as reviewed.
 - **Delegation:** under Account settings, anyone can add delegates (a secretary, a partner). A delegate signs in as themselves and chooses "Act for …"; they can then do everything that person can, except administrator tasks. The change history shows "Delegate for Person", and those changes count as new for the person.
 - **Calendar:** a month view of the trips you own or are traveling on.
@@ -64,7 +65,7 @@ npx prettier@3 --write static/app.js static/style.css static/index.html
 - **Trip assistant:** ask about a trip, or ask for help preparing ("Help me prepare for my meeting with the mayor"). The local AI uses the trip's agenda, hotel stays, travelers and documents (favoring files attached to the item you ask about), keeps general knowledge in a separate labeled section, and links to the items it used. It only reads; it never changes the trip.
 - **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library), and there's no live flight lookup yet. See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library) and flight lookup needs a FlightAware AeroAPI key (not yet tried against the real service). See `docs/HANDOFF.md`.
 
 ## Project layout
 

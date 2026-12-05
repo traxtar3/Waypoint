@@ -13,6 +13,7 @@ import ai
 import itinerary
 import intake
 import address_search
+import flight_data
 import doc_reader
 import doc_worker
 import assistant
@@ -583,6 +584,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not user or user["role"] != "admin":
                     return self.send(403, {"error": "Administrator required"})
                 return self.send(200, ai_settings(ai.config(db)))
+        if path == "/api/admin/flight-data" and ACCESS_DEMO:
+            with connect() as db:
+                user = access_demo.current(db, self.headers)
+                if not user or user["role"] != "admin":
+                    return self.send(403, {"error": "Administrator required"})
+                return self.send(200, flight_data.public(flight_data.config(db)))
         if path == "/api/personal-calendar" and ACCESS_DEMO:
             # The signed-in user's own travel: trips they own or attend.
             with connect() as db:
@@ -824,6 +831,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(
                             200, {"ok": True, "models": models, "plan": ai.plan(trial)}
                         )
+                    if path == "/api/admin/flight-data":
+                        if user["role"] != "admin":
+                            return self.send(403, {"error": "Administrator required"})
+                        cfg = flight_data.save(db, p)
+                        db.commit()
+                        return self.send(200, flight_data.public(cfg))
                     if path == "/api/admin/users":
                         if user["role"] != "admin":
                             return self.send(403, {"error": "Administrator required"})
@@ -877,7 +890,11 @@ class Handler(BaseHTTPRequestHandler):
                             )
                             db.commit()
                             return self.send(200, {"ok": True})
-                        if rights == "read":
+                        # Anyone on the trip may check a flight's live status.
+                        if (
+                            rights == "read"
+                            and path != f"/api/trips/{tid}/flight-status"
+                        ):
                             return self.send(403, {"error": "Read-only access"})
                 if path == "/api/address-search":
                     return self.send(
@@ -1037,6 +1054,43 @@ class Handler(BaseHTTPRequestHandler):
                         )
                         db.commit()
                         return self.send(201, {"id": did})
+                    if parts[3] == "flight-lookup":
+                        return self.send(
+                            200,
+                            {
+                                "flights": flight_data.lookup(
+                                    flight_data.config(db),
+                                    p.get("carrier"),
+                                    p.get("flight_number"),
+                                    p.get("day"),
+                                )
+                            },
+                        )
+                    if parts[3] == "flights":
+                        eid = flight_data.add(
+                            db,
+                            trip,
+                            p.get("flight") or {},
+                            itinerary.text(p.get("confirmation_number") or "", 80),
+                            TYPES,
+                        )
+                        db.commit()
+                        return self.send(201, {"id": eid})
+                    if parts[3] == "flight-status":
+                        event = db.execute(
+                            "SELECT * FROM events WHERE id=? AND trip_id=? AND deleted_at IS NULL AND kind='Flight'",
+                            (p.get("id"), tid),
+                        ).fetchone()
+                        if not event:
+                            return self.send(404, {"error": "Flight not found"})
+                        live = flight_data.status(flight_data.config(db), dict(event))
+                        return self.send(
+                            200,
+                            {
+                                "available": live is not None,
+                                "flight": live or None,
+                            },
+                        )
                     if parts[3] == "hotel-stays":
                         sid = itinerary.save_stay(db, trip, p)
                         db.commit()
