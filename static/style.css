@@ -3365,3 +3365,30 @@ body.file-drag::after {
   margin: 18px 0 6px;
   font-size: 15px;
 }
+
+/* Notes: a moment on the agenda, sometimes a placeholder for a file. */
+.event-note .kind,
+.calendar-event.note {
+  font-style: italic;
+}
+.calendar-event.note {
+  opacity: 0.85;
+  border-style: dashed;
+}
+.file-needed {
+  display: inline-block;
+  margin: 4px 0 0 8px;
+  padding: 1px 8px;
+  border: 1px dashed #f0ad4e;
+  border-radius: 999px;
+  color: #f0ad4e;
+  font-size: 12px;
+}
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checkbox-label input {
+  width: auto;
+}

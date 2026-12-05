@@ -46,6 +46,7 @@ TYPES = {
     "Car rental",
     "Event",
     "Transportation",
+    "Note",
 }
 STATES = {"Proposed", "Planning", "Ready", "In progress", "Complete", "Cancelled"}
 REFERENCE_ALPHABET = "ACDEFHJKMNPQRTUVWXY3479"

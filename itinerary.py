@@ -24,6 +24,8 @@ EVENT_EXTRA = {
     "arrival_terminal": "TEXT NOT NULL DEFAULT ''",
     "departure_gate": "TEXT NOT NULL DEFAULT ''",
     "arrival_gate": "TEXT NOT NULL DEFAULT ''",
+    # A Note that stands in for a document still to be added (e.g. a facility map).
+    "needs_file": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -249,6 +251,9 @@ def normalize_event(db, trip, p, types):
     title, kind = text(p["title"]), p["kind"]
     day, end_day = local_date(p["day"]), local_date(p.get("end_day") or p["day"])
     start, end = local_clock(p["start"]), local_clock(p["end"])
+    # A Note marks a moment ("Change clothes"): it has no duration.
+    if kind == "Note":
+        end, end_day = start, day
     status = p.get("status", "Tentative")
     if (
         not title
@@ -290,11 +295,11 @@ def normalize_event(db, trip, p, types):
             raise ValueError("Both time zones are required")
         su = local_to_utc(day, start, sz, sf)
         eu = local_to_utc(end_day, end, ez, ef)
-        if eu <= su:
+        if eu < su or (eu == su and kind != "Note"):
             raise ValueError(
                 "Arrival/end must occur after departure/start in absolute time"
             )
-    elif end_day != day or end <= start:
+    elif end_day != day or end < start or (end == start and kind != "Note"):
         raise ValueError(
             "Cross-date or earlier local arrival requires explicit departure and arrival time zones"
         )
@@ -325,6 +330,9 @@ def normalize_event(db, trip, p, types):
         arrival_terminal=text(p.get("arrival_terminal", ""), 80),
         departure_gate=text(p.get("departure_gate", ""), 80),
         arrival_gate=text(p.get("arrival_gate", ""), 80),
+        needs_file=(
+            1 if kind == "Note" and p.get("needs_file") in (1, "1", True, "on") else 0
+        ),
     )
 
 
@@ -338,6 +346,7 @@ def changed_fields(before, after):
         "end_zone": "time zone",
         "start_fold": "time zone",
         "end_fold": "time zone",
+        "needs_file": "file needed",
         "origin_id": "origin",
         "destination_id": "destination",
         "location": "location",

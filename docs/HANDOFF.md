@@ -30,6 +30,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Trips: create, edit, status, delete/restore, 6-character reference codes | Working |
 | Multi-destination itineraries with time-zone resolution, DST and date-line handling | Working |
 | Agenda list, calendar (drag/resize) and reservations views, overlap warnings | Working |
+| Notes (agenda items with no duration) | Working: one time, optional address and city, optional "Placeholder for a file" that shows File needed until a document is attached to the note. Never counted as an overlap; can be moved but not resized in the calendar; no status shown. Stored as kind `Note` with end = start; `events.needs_file` holds the placeholder flag. |
 | Hotel stays with linked check-in/out markers | Working |
 | City autocomplete (offline GeoNames catalog) | Working |
 | Sharing (Editor / Read only), per-user change acknowledgment | Working |

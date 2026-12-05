@@ -160,7 +160,10 @@ def word_book(book, selected):
                         day=True,
                     )
                 )
-            timing = f"{event['start']}–{event['end']}" + (
+            moment = event["kind"] == "Note"
+            timing = (
+                event["start"] if moment else f"{event['start']}–{event['end']}"
+            ) + (
                 f"\n{date_label(event['end_day'])}"
                 if event["end_day"] != event["day"]
                 else ""

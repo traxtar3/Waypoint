@@ -203,6 +203,56 @@ class ApiTest(unittest.TestCase):
         b = itinerary.local_to_utc("2027-11-07", "01:30", "America/New_York", 1)
         self.assertEqual((b - a).total_seconds(), 3600)
 
+    def test_notes_take_no_time_and_can_hold_a_place_for_a_file(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(
+            app, "DB", Path(temp) / "test.db"
+        ):
+            app.init()
+            with app.connect() as db:
+                trip = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
+                dest = db.execute(
+                    "SELECT id,zone FROM destinations WHERE trip_id=1 LIMIT 1"
+                ).fetchone()
+                note = {
+                    "title": "Change clothes",
+                    "kind": "Note",
+                    "day": trip["start_date"],
+                    "start": "17:30",
+                    "end": "18:30",  # ignored: a note has no duration
+                    "origin_id": dest["id"] if dest else "",
+                    "needs_file": "1",
+                }
+                event = itinerary.normalize_event(db, trip, note, app.TYPES)
+                self.assertEqual(
+                    (
+                        event["start"],
+                        event["end"],
+                        event["end_day"],
+                        event["needs_file"],
+                    ),
+                    ("17:30", "17:30", trip["start_date"], 1),
+                )
+                self.assertEqual(event["start_utc"], event["end_utc"])
+                eid = itinerary.write_event(db, 1, event)
+                self.assertEqual(
+                    db.execute(
+                        "SELECT needs_file FROM events WHERE id=?", (eid,)
+                    ).fetchone()[0],
+                    1,
+                )
+                # Only notes may take no time, and only notes hold a place for a file.
+                with self.assertRaises(ValueError):
+                    itinerary.normalize_event(
+                        db,
+                        trip,
+                        {**note, "kind": "Meeting", "end": "17:30"},
+                        app.TYPES,
+                    )
+                meeting = itinerary.normalize_event(
+                    db, trip, {**note, "kind": "Meeting"}, app.TYPES
+                )
+                self.assertEqual(meeting["needs_file"], 0)
+
     def test_activity_types_and_flight_details(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(
             app, "DB", Path(temp) / "test.db"

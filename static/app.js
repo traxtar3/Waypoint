@@ -30,6 +30,7 @@ const types = [
   "Transit",
   "Meal",
   "Personal",
+  "Note",
   "Other",
 ];
 const newTypes = [
@@ -41,6 +42,7 @@ const newTypes = [
   "Car rental",
   "Event",
   "Transportation",
+  "Note",
 ];
 let active = null,
   submit = null;
@@ -71,6 +73,7 @@ const undoStacks = new Map(),
     "arrival_terminal",
     "departure_gate",
     "arrival_gate",
+    "needs_file",
   ];
 const snapshot = (e) =>
   Object.fromEntries(
@@ -78,6 +81,19 @@ const snapshot = (e) =>
   );
 const sameEvent = (a, b) =>
   JSON.stringify(snapshot(a)) === JSON.stringify(snapshot(b));
+// A Note marks a moment on the agenda and has no duration.
+const isMoment = (e) => (e._source || e).kind === "Note";
+const eventDocs = (t, e) =>
+  (t.documents || []).filter(
+    (d) =>
+      !d.deleted_at &&
+      d.status !== "Rejected" &&
+      d.purpose === "engagement" &&
+      d.event_id === e.id,
+  );
+// A placeholder Note still waiting for its document.
+const needsFile = (t, e) =>
+  !!(e._source || e).needs_file && !eventDocs(t, e._source || e).length;
 function stackFor(id) {
   if (!undoStacks.has(id)) undoStacks.set(id, []);
   return undoStacks.get(id);
@@ -1751,6 +1767,44 @@ async function saveEvent(data, before) {
     }
   }
 }
+function noteModal(e) {
+  const before = e.id ? active.events.find((x) => x.id === e.id) : null;
+  const sole =
+    (active.destinations || []).length === 1 ? active.destinations[0].id : "";
+  modal(
+    before ? "Edit note" : "Add note",
+    field("title", "Note", "text", e.title) +
+      '<div class="compact-time-fields">' +
+      field("day", "Date", "date", e.day || active.start_date) +
+      field("start", "Time", "time", e.start || "09:00") +
+      "</div>" +
+      field("location", "Address / location (optional)", "text", e.location) +
+      suggestedCityField("origin_id", e.origin_id || sole) +
+      `<label class="checkbox-label"><input type="checkbox" name="needs_file" value="1" ${e.needs_file ? "checked" : ""}> Placeholder for a file (for example a facility map)</label>` +
+      field("notes", "Details", "textarea", e.notes) +
+      `<input type="hidden" name="status" value="${esc(e.status || "Tentative")}">` +
+      '<p class="muted">A note marks a moment on the agenda and takes no time.</p><p id="schedule-preview" role="status"></p>',
+    async (data) => saveEvent(makePayload(data), before),
+  );
+  $("#form").elements.title.placeholder = "Change clothes";
+  function makePayload(data) {
+    const d = {
+      ...snapshot(e),
+      ...data,
+      kind: "Note",
+      end: data.start,
+      end_day: data.day,
+      destination_id: data.origin_id,
+      start_zone: "",
+      end_zone: "",
+      needs_file: data.needs_file ? 1 : 0,
+    };
+    if (!e.id) delete d.id;
+    return d;
+  }
+  bindSuggestedCity("origin_id", "day", "start");
+  bindSimplePreview(makePayload);
+}
 function simpleEventModal(e) {
   const before = e.id ? active.events.find((x) => x.id === e.id) : null;
   const label =
@@ -1891,6 +1945,7 @@ function eventModal(e = {}) {
     if (stay) return hotelModal(stay);
   }
   if (!e.kind) return chooseItem(e);
+  if (e.kind === "Note") return noteModal(e);
   if (e.kind === "Lodging" && !e.id) {
     if (!(active.destinations || []).length) {
       $("#notice").textContent = "Add a city first to create a hotel stay.";
@@ -2126,7 +2181,8 @@ const clockText = (m) =>
 const crosses = (e) =>
   (e.end_day || e.day) !== e.day ||
   (e.start_zone || "") !== (e.end_zone || "") ||
-  e.end <= e.start;
+  e.end < e.start ||
+  (e.end === e.start && e.kind !== "Note");
 const fixed = (e) =>
   !!e.projection ||
   !!e.reservation_id ||
@@ -2185,7 +2241,7 @@ function projectedEvents(events) {
     );
 }
 function endpointText(e) {
-  return `${e.shownTime || e.start}${e.projection ? "" : `–${e.end}`}`;
+  return `${e.shownTime || e.start}${e.projection || isMoment(e) ? "" : `–${e.end}`}`;
 }
 function durationLabel(e) {
   if (!e.start_utc || !e.end_utc) return "";
@@ -2230,7 +2286,7 @@ function renderAgendaList(t, days, filtered) {
           ? `<section class="day"><h3>${esc(dayLabel(day))}</h3>${items
               .map(
                 (e) =>
-                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span><span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span></div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : routeLabel(e) ? `<small>${esc(routeLabel(e))}</small>` : ""}${e.location ? `<small class="event-location">${mapLink(e.location)}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
+                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : routeLabel(e) ? `<small>${esc(routeLabel(e))}</small>` : ""}${e.location ? `<small class="event-location">${mapLink(e.location)}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
                     t.documents || []
                   )
                     .filter(
@@ -2246,7 +2302,7 @@ function renderAgendaList(t, days, filtered) {
                     )
                     .join(
                       "",
-                    )}${conflicting(e, t.events) ? '<span class="conflict">Schedule overlap</span>' : ""}</div></div>`,
+                    )}${needsFile(t, e) ? '<span class="file-needed">File needed</span>' : ""}${conflicting(e, t.events) ? '<span class="conflict">Schedule overlap</span>' : ""}</div></div>`,
               )
               .join("")}</section>`
           : "";
@@ -2279,10 +2335,12 @@ function eventDetails(eventId) {
     ? `<div class="detail-times">${timeBlock("Check-in", stay.checkin_day, stay.checkin_time, e.start_zone)}${timeBlock("Check-out", stay.checkout_day, stay.checkout_time, e.end_zone)}</div>`
     : e.kind === "Flight"
       ? `<div class="flight-route">${flightEndpoint(e)}<div class="flight-center"><b>${esc(e.flight_number || "Flight")}</b><div class="route-line"><span>✈</span></div><small>${esc(durationLabel(e) || "Duration unavailable")}</small></div>${flightEndpoint(e, true)}</div>`
-      : `<div class="detail-times">${timeBlock("Start", e.day, e.start, e.start_zone)}${timeBlock("End", e.end_day || e.day, e.end, e.end_zone)}</div>`;
+      : isMoment(e)
+        ? `<div class="detail-times">${timeBlock("At", e.day, e.start, e.start_zone)}</div>`
+        : `<div class="detail-times">${timeBlock("Start", e.day, e.start, e.start_zone)}${timeBlock("End", e.end_day || e.day, e.end, e.end_zone)}</div>`;
   modal(
     stay?.title || e.title,
-    `<div class="event-detail-heading"><span class="status">${esc(e.kind)}</span>${t.can_edit !== false ? `<button type="button" class="status event-status-toggle ${esc(e.status.toLowerCase())}" id="detail-status" title="Click to cycle status" aria-label="${esc(e.status)}; click to change status">${esc(e.status)}</button><button type="button" id="detail-edit">Edit</button><button type="button" class="danger" id="detail-delete">Delete</button>` : `<span class="status event-status-toggle ${esc(e.status.toLowerCase())}">${esc(e.status)}</span>`}</div><section class="event-detail-section"><h3>Primary details</h3>${schedule}${stay?.location || e.location ? `<p>${mapLink(stay?.location || e.location)}</p>` : ""}${confirmationLine(stay?.confirmation_number || e.confirmation_number)}${stay?.notes || e.notes ? `<h4>Notes</h4><p class="detail-notes">${esc(stay?.notes || e.notes)}</p>` : ""}</section><section class="event-detail-section"><div class="section-head"><h3>Documents</h3>${t.can_edit !== false ? '<button type="button" id="attach-event-doc" class="primary">+ Attach document</button>' : ""}</div>${docs.length ? docs.map((d) => `<div class="event-attachment"><div><strong>${esc(d.title || d.filename)}</strong><small class="muted">${esc(d.filename)}</small></div><button type="button" data-event-doc="${d.id}">Open</button>${t.can_edit !== false ? `<button type="button" class="danger" data-event-remove="${d.id}">Remove</button>` : ""}</div>`).join("") : '<p class="muted">No documents attached to this agenda item.</p>'}</section>`,
+    `<div class="event-detail-heading"><span class="status">${esc(e.kind)}</span>${t.can_edit !== false ? `${isMoment(e) ? "" : `<button type="button" class="status event-status-toggle ${esc(e.status.toLowerCase())}" id="detail-status" title="Click to cycle status" aria-label="${esc(e.status)}; click to change status">${esc(e.status)}</button>`}<button type="button" id="detail-edit">Edit</button><button type="button" class="danger" id="detail-delete">Delete</button>` : `<span class="status event-status-toggle ${esc(e.status.toLowerCase())}">${esc(e.status)}</span>`}</div><section class="event-detail-section"><h3>Primary details</h3>${needsFile(t, e) ? '<p class="file-needed">File needed: attach it under Documents below.</p>' : ""}${schedule}${stay?.location || e.location ? `<p>${mapLink(stay?.location || e.location)}</p>` : ""}${confirmationLine(stay?.confirmation_number || e.confirmation_number)}${stay?.notes || e.notes ? `<h4>Notes</h4><p class="detail-notes">${esc(stay?.notes || e.notes)}</p>` : ""}</section><section class="event-detail-section"><div class="section-head"><h3>Documents</h3>${t.can_edit !== false ? '<button type="button" id="attach-event-doc" class="primary">+ Attach document</button>' : ""}</div>${docs.length ? docs.map((d) => `<div class="event-attachment"><div><strong>${esc(d.title || d.filename)}</strong><small class="muted">${esc(d.filename)}</small></div><button type="button" data-event-doc="${d.id}">Open</button>${t.can_edit !== false ? `<button type="button" class="danger" data-event-remove="${d.id}">Remove</button>` : ""}</div>`).join("") : '<p class="muted">No documents attached to this agenda item.</p>'}</section>`,
     async () => {},
   );
   $('#form button[type="submit"]').hidden = true;
@@ -2485,9 +2543,15 @@ function conflicting(candidate, items) {
   candidate = candidate._source || candidate;
   return (
     candidate.status !== "Cancelled" &&
+    candidate.kind !== "Note" &&
     items.some((e) => {
       e = e._source || e;
-      if (e.id === candidate.id || e.status === "Cancelled") return false;
+      if (
+        e.id === candidate.id ||
+        e.status === "Cancelled" ||
+        e.kind === "Note"
+      )
+        return false;
       if (candidate.start_utc && e.start_utc)
         return (
           Date.parse(candidate.start_utc) < Date.parse(e.end_utc) &&
@@ -2504,7 +2568,12 @@ function conflicting(candidate, items) {
   );
 }
 function proposedEvent(event, day, start, end) {
-  if (end <= start || start < 0 || end >= 1440) {
+  if (
+    end < start ||
+    (end === start && !isMoment(event)) ||
+    start < 0 ||
+    end >= 1440
+  ) {
     $("#notice").textContent =
       "The activity must begin and end on the same day.";
     return;
@@ -2619,9 +2688,13 @@ function calendar(t, days, events) {
         (end) => end <= Math.floor(minutes(e.start) / 15),
       );
       if (lane < 0) lane = laneEnds.length;
-      laneEnds[lane] = Math.ceil(minutes(e.end) / 15);
-      const movable = !fixed(e) && e.status !== "Cancelled";
-      return `<div class="calendar-event ${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""} ${conflicting(e, t.events) ? "has-conflict" : ""} ${fixed(e) ? "fixed" : ""}" data-drag-event="${e.id}" data-start="${minutes(e.start)}" data-end="${minutes(e.end)}" data-lane="${lane + 1}" draggable="${movable}">${movable ? `<button class="resize-edge top-edge" data-edge="start" draggable="false" aria-label="Adjust start of ${esc(e.title)}" title="Drag to change start"></button>` : ""}<button class="event-open" data-event="${e.id}" title="${esc(e.title)} · ${esc(endpointText(e))}"><span class="calendar-event-time">${esc(endpointText(e))} · ${fixed(e) ? "FIXED" : esc(e.status.toUpperCase())}</span><strong>${e.projection ? esc(e.shownTime) + " " : ""}${esc(e.title)}</strong><small>${esc(e.shownCity || routeLabel(e) || e.kind)}${e.location ? " · " + esc(e.location) : ""}</small>${conflicting(e, t.events) ? '<span class="conflict">Overlap</span>' : ""}</button>${movable ? `<button class="resize-edge bottom-edge" data-edge="end" draggable="false" aria-label="Adjust end of ${esc(e.title)}" title="Drag to change end"></button>` : ""}</div>`;
+      laneEnds[lane] = Math.max(
+        Math.ceil(minutes(e.end) / 15),
+        Math.floor(minutes(e.start) / 15) + 1,
+      );
+      const movable = !fixed(e) && e.status !== "Cancelled",
+        resizable = movable && !isMoment(e);
+      return `<div class="calendar-event ${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""} ${conflicting(e, t.events) ? "has-conflict" : ""} ${fixed(e) ? "fixed" : ""}" data-drag-event="${e.id}" data-start="${minutes(e.start)}" data-end="${minutes(e.end)}" data-lane="${lane + 1}" draggable="${movable}">${resizable ? `<button class="resize-edge top-edge" data-edge="start" draggable="false" aria-label="Adjust start of ${esc(e.title)}" title="Drag to change start"></button>` : ""}<button class="event-open" data-event="${e.id}" title="${esc(e.title)} · ${esc(endpointText(e))}"><span class="calendar-event-time">${esc(endpointText(e))}${isMoment(e) ? "" : ` · ${fixed(e) ? "FIXED" : esc(e.status.toUpperCase())}`}</span><strong>${e.projection ? esc(e.shownTime) + " " : ""}${esc(e.title)}</strong><small>${esc(e.shownCity || routeLabel(e) || e.kind)}${e.location ? " · " + esc(e.location) : ""}</small>${conflicting(e, t.events) ? '<span class="conflict">Overlap</span>' : ""}</button>${resizable ? `<button class="resize-edge bottom-edge" data-edge="end" draggable="false" aria-label="Adjust end of ${esc(e.title)}" title="Drag to change end"></button>` : ""}</div>`;
     });
     return `<div class="calendar-column"><h3 class="calendar-column-heading">${esc(dayLabel(day))}</h3><div class="calendar-day-grid" data-grid-day="${day}" data-lo="${lo}" data-hi="${hi}" data-lanes="${Math.max(1, laneEnds.length)}">${slots.map((m, i) => `<button class="calendar-grid-slot ${m % 60 === 0 ? "hour" : ""}" data-row="${i + 1}" data-minute="${m}" data-slot-add="${day}|${m}" aria-label="Add activity ${day} ${clockText(m)}"><span>+</span></button>`).join("")}${cards.join("")}</div></div>`;
   });
@@ -2666,7 +2739,10 @@ function bindCalendar(t) {
     for (const item of cards) {
       let lane = ends.findIndex((end) => end <= Math.floor(item.start / 15));
       if (lane < 0) lane = ends.length;
-      ends[lane] = Math.ceil(item.end / 15);
+      ends[lane] = Math.max(
+        Math.ceil(item.end / 15),
+        Math.floor(item.start / 15) + 1,
+      );
       item.card.dataset.lane = lane + 1;
     }
     grid.dataset.lanes = Math.max(1, ends.length);
