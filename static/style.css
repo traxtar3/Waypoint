@@ -3212,3 +3212,8 @@ body.light .event-status-toggle.cancelled {
     display: none !important;
   }
 }
+.trip-owner {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
