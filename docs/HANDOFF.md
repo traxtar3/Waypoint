@@ -85,7 +85,7 @@ Still to remove:
    - Then (2026-12-04): documents redesigned to work without review (`doc_reader.py`, `doc_worker.py`); `agenda_draft.py` and preparation suggestions retired; delegation added.
    - Each new task gets its own entry in `ai.TASKS`, so it shows up in AI settings automatically.
 5. **Live data:** flight lookup and status, address and place search. Provider choice and API keys come from the user.
-6. **Rename and polish.**
+6. **Rename and polish.** New name decided 2026-12-04: **Hoku** (replacing Waypoint). Not started: covers the app's visible name, page titles, the trip book, docs and code names (environment variables such as `WAYPOINT_*`, local storage keys), and possibly the GitHub repository name, which needs the user's go-ahead.
 
 Other open requirements to discuss: partial-trip sharing, traveler-specific confirmation numbers, consolidating change history, remaining calendar and trip-book improvements, and production hosting (storage and backups).
 
