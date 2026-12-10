@@ -10,6 +10,7 @@ Hoku (formerly Waypoint) is a trip-planning app for a group of friends. It runs 
 - Automated tests use temporary databases. Never run seed or fixture scripts against the interactive database unless the user asks.
 - Do not add sample trips or accounts to the interactive database unless the user asks.
 - Never commit databases, uploaded documents, API keys, tokens or `.env` files. `.gitignore` already excludes them.
+- Never commit real trips or real people's names or emails. Tests and fixtures use made-up data only. The commit check (`.githooks/`, `scripts/check_private.py`, terms in the untracked `.private-terms`) blocks them; keep it on (`git config core.hooksPath .githooks`) and never bypass it with `--no-verify`.
 
 ## Product decisions (current)
 

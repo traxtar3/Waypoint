@@ -49,6 +49,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | Address and place search | Working: suggestions as you type in Address / location fields, nearby results first; typed text always accepted. Needs internet; quietly shows nothing if the service is unreachable. |
 | City and time zone for new items | Working: inferred from the itinerary (hotel stay covering the time, else last arrival, else next departure; local rides ignored) or from a trip city named in the address; shown as a quiet hint under the address ("Time zone: Honolulu (HST) · change"); the city list appears only on "change" or when the city can't be worked out. The document reader uses the same rule when a document gives no city. |
 | Cloudflare Access sign-in | Not implemented |
+| Keeping real data out of git | Working (2026-12-10): pre-commit and commit-msg hooks run `scripts/check_private.py`, which blocks databases, `instance/` and `.env`, and any staged text or commit message containing a private term. Terms come from the untracked `.private-terms` plus real-looking names and titles in `instance/*.db`; demo accounts and names already shipped are allowed. Tested with a made-up trip in a temporary repository, and on this repository (a staged file with a real trip title and a message with a real email were both blocked). The repository and its full history were checked first, and no real trip or email was in them. Each clone must enable the hooks with `git config core.hooksPath .githooks`. |
 
 ### Retention rules
 

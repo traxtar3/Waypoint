@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that would publish real trips or people.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_private.py"

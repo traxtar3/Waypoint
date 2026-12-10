@@ -50,9 +50,24 @@ Tests create temporary databases and never touch `instance/`.
 Formatting (Python with black, frontend with prettier):
 
 ```sh
-pipx run black *.py tests/*.py fixtures/*.py
+pipx run black *.py tests/*.py fixtures/*.py scripts/*.py
 npx prettier@3 --write static/app.js static/style.css static/index.html
 ```
+
+## Keep real data out of git
+
+Only made-up trips and people go into the repository (the demo accounts at `example.invalid` and `demo.now`, the sample trip and the faux fixtures). A commit check enforces this. Turn it on once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Before each commit, `scripts/check_private.py` looks at what is staged and blocks:
+
+- databases, `instance/` and `.env` files;
+- any text (in files or the commit message) containing a private term.
+
+Private terms are each line of `.private-terms`, a file that is not tracked and holds real emails and names. They also include what the local databases hold: account emails and names (except the demo accounts), trip titles, longer agenda, hotel and document titles, confirmation numbers and traveler names. Names the project already ships are allowed. The message names only the file and the first three letters of the term.
 
 ## What it does today
 

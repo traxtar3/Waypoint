@@ -38,3 +38,6 @@ venv/
 !/fixtures/previews/arts.png
 !/fixtures/previews/garden.png
 !/fixtures/previews/repair.png
+
+# Real names and emails the commit check blocks (see scripts/check_private.py).
+.private-terms
