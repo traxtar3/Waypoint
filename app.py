@@ -795,7 +795,8 @@ class Handler(BaseHTTPRequestHandler):
                             {"user": user},
                             cookie="hoku_session="
                             + token
-                            + "; HttpOnly; SameSite=Strict; Path=/",
+                            + "; HttpOnly; SameSite=Strict; Path=/; Max-Age="
+                            + str(access_demo.SESSION_DAYS * 86400),
                         )
                     user = access_demo.current(db, self.headers)
                     if not user:

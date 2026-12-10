@@ -159,6 +159,32 @@ class AccessDemoTest(unittest.TestCase):
                         db, admin, {"action": "demote", "email": admin["email"]}
                     )
 
+    def test_sign_in_survives_restart_and_keeps_acting_for(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            app, "DB", Path(tmp) / "access.db"
+        ), patch.object(app, "ACCESS_DEMO", True):
+            app.init()
+            with app.connect() as db:
+                alex = access.account(db, "alex@example.invalid")
+                access.set_delegate(
+                    db, alex, {"action": "add", "email": "casey@example.invalid"}
+                )
+                token, _ = access.login(db, "casey@example.invalid")
+                headers = {"Cookie": "hoku_session=" + token}
+                access.act_as(db, headers, "alex@example.invalid")
+                stored = db.execute("SELECT token_hash FROM demo_sessions").fetchall()
+                self.assertNotIn(token, [r[0] for r in stored])
+            app.init()  # A restart: nothing is held in memory any more.
+            with app.connect() as db:
+                user = access.current(db, headers)
+                self.assertEqual(user["email"], "alex@example.invalid")
+                self.assertEqual(user["acting_by"]["email"], "casey@example.invalid")
+                self.assertIsNone(access.current(db, {"Cookie": "hoku_session=bad"}))
+                db.execute(
+                    "UPDATE demo_sessions SET created=datetime('now','-31 days')"
+                )
+                self.assertIsNone(access.current(db, headers))
+
     def test_admin_account_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"

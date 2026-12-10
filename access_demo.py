@@ -4,6 +4,7 @@ The cookie-based account chooser is a development stand-in until Cloudflare Acce
 identity is wired in.
 """
 
+import hashlib
 import secrets
 import re
 from http.cookies import SimpleCookie
@@ -24,9 +25,9 @@ ACCOUNTS = (
     ("jordan@example.invalid", "Jordan Example", "member"),
     ("admin@example.invalid", "Demo Administrator", "admin"),
 ) + EXTRA_DEMO_MEMBERS
-SESSIONS = {}
-# Session token -> email of the person a delegate is currently acting for.
-ACTING = {}
+# Sign-ins are kept in the database (by a hash of the token) so they survive a
+# server restart and a phone reloading the page after switching apps.
+SESSION_DAYS = 30
 
 
 def migrate(db):
@@ -59,6 +60,15 @@ def migrate(db):
         )
         db.execute("INSERT INTO settings VALUES('demo_accounts_seeded','1')")
     db.execute("UPDATE demo_users SET role='member' WHERE role='coordinator'")
+    db.execute("""CREATE TABLE IF NOT EXISTS demo_sessions(
+        token_hash TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        acting TEXT,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute(
+        "DELETE FROM demo_sessions WHERE created < datetime('now', ?)",
+        (f"-{SESSION_DAYS} days",),
+    )
 
 
 def account(db, email):
@@ -75,27 +85,47 @@ def account(db, email):
 def login(db, email):
     user = account(db, email)
     token = secrets.token_urlsafe(32)
-    SESSIONS[token] = user["email"]
+    db.execute(
+        "INSERT INTO demo_sessions(token_hash,email) VALUES(?,?)",
+        (_hash(token), user["email"]),
+    )
     return token, user
 
 
-def _token(headers):
+def _hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _session(db, headers):
+    """The stored session row for this request's cookie, if it is current."""
     cookie = SimpleCookie()
     try:
         cookie.load(headers.get("Cookie", ""))
     except Exception:
         return None
     token = cookie.get("hoku_session")
-    return token.value if token and token.value in SESSIONS else None
+    if not token or not token.value:
+        return None
+    row = db.execute(
+        "SELECT * FROM demo_sessions WHERE token_hash=? AND created >= datetime('now', ?)",
+        (_hash(token.value), f"-{SESSION_DAYS} days"),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _set_acting(db, token_hash, email):
+    db.execute(
+        "UPDATE demo_sessions SET acting=? WHERE token_hash=?", (email, token_hash)
+    )
 
 
 def signed_in(db, headers):
     """The person who is actually signed in, ignoring any acting-for."""
-    token = _token(headers)
-    if not token:
+    session = _session(db, headers)
+    if not session:
         return None
     try:
-        return account(db, SESSIONS[token])
+        return account(db, session["email"])
     except ValueError:
         return None
 
@@ -109,15 +139,16 @@ def current(db, headers):
     real = signed_in(db, headers)
     if not real:
         return None
-    token = _token(headers)
-    principal = ACTING.get(token)
+    session = _session(db, headers)
+    principal = session and session["acting"]
     if principal:
         if may_act(db, real["email"], principal):
             user = account(db, principal)
             user["role"] = "member"  # Admin powers are never delegated.
             user["acting_by"] = {"email": real["email"], "name": real["name"]}
             return user
-        ACTING.pop(token, None)  # Delegation was revoked or the account closed.
+        # Delegation was revoked or the account closed.
+        _set_acting(db, session["token_hash"], None)
     return real
 
 
@@ -167,9 +198,10 @@ def set_delegate(db, principal, p):
             "DELETE FROM account_delegates WHERE principal=? AND delegate=?",
             (principal["email"], email),
         )
-        for token, acting in list(ACTING.items()):
-            if acting == principal["email"] and SESSIONS.get(token) == email:
-                ACTING.pop(token, None)
+        db.execute(
+            "UPDATE demo_sessions SET acting=NULL WHERE acting=? AND email=?",
+            (principal["email"], email),
+        )
         return
     target = account(db, email)
     if target["email"] == principal["email"]:
@@ -182,18 +214,18 @@ def set_delegate(db, principal, p):
 
 def act_as(db, headers, email):
     """Start acting for someone (email) or go back to your own account (None)."""
-    token = _token(headers)
+    session = _session(db, headers)
     real = signed_in(db, headers)
-    if not token or not real:
+    if not session or not real:
         raise ValueError("Sign in required")
     if email in (None, "", real["email"]):
-        ACTING.pop(token, None)
+        _set_acting(db, session["token_hash"], None)
         return
     if not isinstance(email, str) or not may_act(
         db, real["email"], email.strip().lower()
     ):
         raise ValueError("You can't act for that account")
-    ACTING[token] = email.strip().lower()
+    _set_acting(db, session["token_hash"], email.strip().lower())
 
 
 def users(db):
@@ -330,8 +362,7 @@ def manage_user(db, actor, p):
     else:
         raise ValueError("Unknown account action")
     if action != "activate":
-        for token in [k for k, v in SESSIONS.items() if v == email]:
-            SESSIONS.pop(token, None)
+        db.execute("DELETE FROM demo_sessions WHERE email=?", (email,))
 
 
 def owner(db, tid):

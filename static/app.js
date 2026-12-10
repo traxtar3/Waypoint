@@ -149,7 +149,6 @@ function nav(page) {
 }
 let restoringHistory = false;
 function rememberView(view, id = null, mode = null, fromDashboard = false) {
-  if (restoringHistory) return;
   const route = {
     hoku: true,
     view,
@@ -157,6 +156,12 @@ function rememberView(view, id = null, mode = null, fromDashboard = false) {
     mode,
     fromDashboard,
   };
+  // Kept so a phone that reloads the page (after switching apps, say) comes
+  // back to the same screen instead of the start page.
+  try {
+    localStorage.setItem("hoku-last-view", JSON.stringify(route));
+  } catch {}
+  if (restoringHistory) return;
   if (JSON.stringify(history.state) === JSON.stringify(route)) return;
   if (!history.state?.hoku) history.replaceState(route, "");
   else history.pushState(route, "");
@@ -1611,11 +1616,7 @@ function tripCountdown(t) {
       ? "In progress"
       : "Ended " + Math.round((today - end) / 86400000) + " days ago";
 }
-async function dashboard(page = "home") {
-  rememberView(page === "accounts" ? "accounts" : "dashboard");
-  active = null;
-  nav(page);
-  demoSession = await api("/api/session").catch(() => ({ demo: false }));
+function showIdentity() {
   $("#identity-label").textContent = demoSession.user?.acting_by
     ? `${demoSession.user.acting_by.email} · acting for ${demoSession.user.email}`
     : demoSession.user?.email || "LOCAL ACCOUNT";
@@ -1623,6 +1624,13 @@ async function dashboard(page = "home") {
     "acting",
     !!demoSession.user?.acting_by,
   );
+}
+async function dashboard(page = "home") {
+  rememberView(page === "accounts" ? "accounts" : "dashboard");
+  active = null;
+  nav(page);
+  demoSession = await api("/api/session").catch(() => ({ demo: false }));
+  showIdentity();
   if (demoSession.demo && (page === "accounts" || !demoSession.user)) {
     accountHome();
     return;
@@ -1652,7 +1660,7 @@ async function dashboard(page = "home") {
               ? !["Complete", "Cancelled"].includes(t.state)
               : t.state === dashboardFilter)),
     );
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button><button id="flight-settings">Flight data</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span><h2>${esc(t.title)}</h2><div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button><button id="flight-settings">Flight data</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span>${t.deleted_at ? `<h2>${esc(t.title)}</h2>` : `<h2 class="trip-title-link" data-trip="${t.id}" role="button" tabindex="0" title="Open trip">${esc(t.title)}</h2>`}<div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
   if ($("#manage-users")) $("#manage-users").onclick = manageUsers;
   if ($("#ai-settings")) $("#ai-settings").onclick = aiSettings;
   if ($("#flight-settings")) $("#flight-settings").onclick = flightSettings;
@@ -1688,9 +1696,16 @@ async function dashboard(page = "home") {
     dashboardFilter = e.target.value;
     dashboard(page);
   };
-  screen
-    .querySelectorAll("[data-trip]")
-    .forEach((b) => (b.onclick = () => trip(b.dataset.trip)));
+  screen.querySelectorAll("[data-trip]").forEach((b) => {
+    b.onclick = () => trip(b.dataset.trip);
+    if (b.tagName !== "BUTTON")
+      b.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          trip(b.dataset.trip);
+        }
+      };
+  });
   screen.querySelectorAll("[data-book-trip]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -2461,7 +2476,7 @@ function renderAgendaList(t, days, filtered) {
           ? `<section class="day"><h3>${esc(dayLabel(day))}</h3>${items
               .map(
                 (e) =>
-                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : travelRoute(e) ? `<small>${esc(travelRoute(e))}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
+                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) || e.status === "Confirmed" ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}${overlapTag(e, t.events)}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : travelRoute(e) ? `<small>${esc(travelRoute(e))}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
                     t.documents || []
                   )
                     .filter(
@@ -2477,7 +2492,7 @@ function renderAgendaList(t, days, filtered) {
                     )
                     .join(
                       "",
-                    )}${needsFile(t, e) ? '<span class="file-needed">File needed</span>' : ""}${conflicting(e, t.events) ? '<span class="conflict">Schedule overlap</span>' : ""}</div></div>`,
+                    )}${needsFile(t, e) ? '<span class="file-needed">File needed</span>' : ""}</div></div>`,
               )
               .join("")}</section>`
           : "";
@@ -2715,13 +2730,22 @@ function tripDays(t) {
   }
   return out;
 }
+// The agenda tag for an item that overlaps others, naming them in its tooltip.
+function overlapTag(e, items) {
+  const others = overlapping(e, items);
+  return others.length
+    ? `<span class="conflict" title="${esc("Overlaps " + others.map((o) => o.title).join(", "))}">Overlap</span>`
+    : "";
+}
 function conflicting(candidate, items) {
+  return overlapping(candidate, items).length > 0;
+}
+function overlapping(candidate, items) {
   candidate = candidate._source || candidate;
-  return (
-    candidate.status !== "Cancelled" &&
-    candidate.kind !== "Note" &&
-    items.some((e) => {
-      e = e._source || e;
+  if (candidate.status === "Cancelled" || candidate.kind === "Note") return [];
+  return items
+    .map((e) => e._source || e)
+    .filter((e) => {
       if (
         e.id === candidate.id ||
         e.status === "Cancelled" ||
@@ -2740,8 +2764,7 @@ function conflicting(candidate, items) {
           candidate.end > e.start
         );
       return false;
-    })
-  );
+    });
 }
 function proposedEvent(event, day, start, end) {
   if (
@@ -3708,4 +3731,18 @@ for (const key of ["theme", "demo-names"])
   } catch {}
 if (localStorage.getItem("hoku-theme") === "light")
   document.body.classList.add("light");
-dashboard().catch((e) => ($("#notice").textContent = e.message));
+// Reopen the screen that was showing before a reload, if there is one.
+(async () => {
+  let route = history.state?.hoku ? history.state : null;
+  try {
+    route ||= JSON.parse(localStorage.getItem("hoku-last-view") || "null");
+  } catch {}
+  if (route?.hoku && ["trip", "book"].includes(route.view)) {
+    demoSession = await api("/api/session").catch(() => ({ demo: false }));
+    if (!demoSession.demo || demoSession.user) {
+      showIdentity();
+      return restoreView(route);
+    }
+  }
+  return dashboard();
+})().catch((e) => ($("#notice").textContent = e.message));

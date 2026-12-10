@@ -29,7 +29,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 |---|---|
 | Trips: create, edit, status, delete/restore, 6-character reference codes | Working |
 | Multi-destination itineraries with time-zone resolution, DST and date-line handling | Working |
-| Agenda list, calendar (drag/resize) and reservations views, overlap warnings | Working |
+| Agenda list, calendar (drag/resize) and reservations views, overlap warnings | Working. List view shows a status tag only for Tentative or Cancelled items (Confirmed is the norm and shows nothing). Overlaps appear as an "Overlap" tag next to the kind and status, with the other items named in its tooltip; Cancelled items and Notes never count as overlapping. On the dashboard, a trip's title opens it, like Open trip. |
 | Notes (agenda items with no duration) | Working: one time, optional address and city, optional "Placeholder for a file" that shows File needed until a document is attached to the note. Never counted as an overlap; can be moved but not resized in the calendar; no status shown. Stored as kind `Note` with end = start; `events.needs_file` holds the placeholder flag. |
 | Hotel stays with linked check-in/out markers | Working |
 | City autocomplete (offline GeoNames catalog) | Working |
@@ -110,7 +110,7 @@ These notes are for whoever sets Hoku up on the friend's server (person or agent
 ## Architecture reference
 
 - **Server:** Python standard-library `ThreadingHTTPServer` (`app.py`), listening on 127.0.0.1 only. One SQLite file. Migrations are additive and run at startup (`init()`). There is no build step.
-- **Auth today:** `access_demo.py` keeps sessions in memory (restarting logs everyone out). The cookie is `hoku_session` (HttpOnly, SameSite=Strict). Write endpoints accept only JSON bodies.
+- **Auth today:** `access_demo.py` keeps sessions in the `demo_sessions` table (SHA-256 of the token, the email and any acting-for), so sign-ins survive a server restart. They last 30 days; the cookie is `hoku_session` (HttpOnly, SameSite=Strict, Max-Age 30 days). The browser also remembers the last trip or trip-book screen (`hoku-last-view` in localStorage) and reopens it after a reload, so a phone that drops the page while in another app returns where it was. Write endpoints accept only JSON bodies.
 - **Frontend:** a single-page app in `static/app.js` that renders by assigning `innerHTML` built from template strings (escaped with `esc()`). Uses the browser History API for back/forward.
 - **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `settings`, `document_agenda` (what each document added or couldn't add). Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`, `account_delegates`. Unused but kept for old databases: `preparation_proposals`.
 - **Time handling:** events store local date and time plus an IANA zone per endpoint. UTC instants are derived, never guessed: non-existent DST times are rejected and repeated hours require choosing an occurrence.

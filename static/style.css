@@ -395,6 +395,13 @@ textarea {
 .event .tentative {
   color: var(--warning);
 }
+.event .event-tags .conflict {
+  font-size: inherit;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  cursor: help;
+}
 .event .event-notes strong {
   display: inline;
 }
@@ -1321,6 +1328,14 @@ body.light .danger {
   min-height: 285px;
   height: 100%;
   min-width: 0;
+}
+.trip-tile h2.trip-title-link {
+  cursor: pointer;
+}
+.trip-tile h2.trip-title-link:hover,
+.trip-tile h2.trip-title-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .trip-tile h2 {
   display: -webkit-box;
