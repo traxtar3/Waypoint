@@ -84,9 +84,23 @@ def migrate_trip_references(db):
     )
 
 
+class Connection(sqlite3.Connection):
+    """Closes at the end of its `with` block.
+
+    sqlite3's own context manager only commits or rolls back. Left open, the
+    connections pile up until the server runs out of file handles.
+    """
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 def connect():
     DB.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB)
+    db = sqlite3.connect(DB, factory=Connection)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db

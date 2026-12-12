@@ -80,7 +80,7 @@ Private terms are each line of `.private-terms`, a file that is not tracked and 
 - **Trip assistant:** ask about a trip, or ask for help preparing ("Help me prepare for my meeting with the mayor"). The local AI uses the trip's agenda, hotel stays, travelers and documents (favoring files attached to the item you ask about), keeps general knowledge in a separate labeled section, and links to the items it used. It only reads; it never changes the trip.
 - **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
 
-Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in), scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library) and flight lookup needs a FlightAware AeroAPI key (not yet tried against the real service). See `docs/HANDOFF.md`.
+Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in) and scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library). Flight lookup needs a FlightAware AeroAPI key. See `docs/HANDOFF.md`.
 
 ## Project layout
 
