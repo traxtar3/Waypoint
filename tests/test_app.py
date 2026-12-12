@@ -12,6 +12,7 @@ import socket
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
+import access_demo
 import app
 import itinerary
 import seed_benchmark
@@ -23,6 +24,8 @@ class ApiTest(unittest.TestCase):
             app, "DB", Path(temp) / "test.db"
         ):
             app.init()
+            with app.connect() as db:
+                token, _ = access_demo.login(db, "alex@example.invalid")
 
             def post(path, payload):
                 body = json.dumps(payload).encode()
@@ -32,6 +35,7 @@ class ApiTest(unittest.TestCase):
                     headers={
                         "Content-Type": "application/json",
                         "Content-Length": str(len(body)),
+                        "Cookie": "hoku_session=" + token,
                     },
                     rfile=io.BytesIO(body),
                     send=lambda code, data: result.append((code, data)),
@@ -396,7 +400,6 @@ class ApiTest(unittest.TestCase):
                 port = s.getsockname()[1]
             env = {
                 **os.environ,
-                "HOKU_ACCESS_DEMO": "0",
                 "HOKU_DB": str(Path(temp) / "test.db"),
                 "HOKU_PORT": str(port),
             }
@@ -407,13 +410,17 @@ class ApiTest(unittest.TestCase):
                 stderr=subprocess.DEVNULL,
             )
 
+            cookie = {}
+
             def request(path, data=None):
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}{path}",
                     data=json.dumps(data).encode() if data else None,
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", **cookie},
                 )
                 with urllib.request.urlopen(req, timeout=2) as r:
+                    if path == "/api/demo-session":
+                        cookie["Cookie"] = r.headers["Set-Cookie"].split(";")[0]
                     return json.load(r)
 
             try:
@@ -423,6 +430,18 @@ class ApiTest(unittest.TestCase):
                         break
                     except OSError:
                         time.sleep(0.05)
+                # Nothing about trips is available without signing in.
+                for signed_out in (
+                    lambda: request("/api/trips"),
+                    lambda: request("/api/trips/1/events", {"title": "No"}),
+                ):
+                    with self.assertRaises(urllib.error.HTTPError) as cm:
+                        signed_out()
+                    self.assertEqual(cm.exception.code, 401)
+                with self.assertRaises(urllib.error.HTTPError) as cm:
+                    request("/api/trips/1")
+                self.assertEqual(cm.exception.code, 404)
+                request("/api/demo-session", {"email": "alex@example.invalid"})
                 self.assertEqual(len(request("/api/trips")), 1)
                 trip = request(
                     "/api/trips",
@@ -435,8 +454,12 @@ class ApiTest(unittest.TestCase):
                 )["id"]
                 path = f"/api/trips/{trip}"
                 request(
-                    path + "/travelers",
-                    {"name": "Example Person", "role": "Coordinator"},
+                    path + "/access",
+                    {
+                        "email": "casey@example.invalid",
+                        "permission": "edit",
+                        "attendee": True,
+                    },
                 )
                 event = {
                     "title": "Example workshop",
@@ -448,7 +471,10 @@ class ApiTest(unittest.TestCase):
                 }
                 request(path + "/events", event)
                 detail = request(path)
-                self.assertEqual(len(detail["travelers"]), 1)
+                self.assertIn(
+                    "casey@example.invalid", [a["email"] for a in detail["attendees"]]
+                )
+                before = len(detail["changes"])
                 self.assertEqual(
                     detail["events"][0]["confirmation_number"], "DEMO-TEST"
                 )
@@ -458,7 +484,7 @@ class ApiTest(unittest.TestCase):
                 request(path + "/events", event)
                 detail = request(path)
                 self.assertEqual(detail["events"][0]["start"], "08:00")
-                self.assertEqual(len(detail["changes"]), 2)
+                self.assertEqual(len(detail["changes"]), before + 1)
                 self.assertEqual(
                     detail["events"][0]["confirmation_number"], "DEMO-UPDATE"
                 )

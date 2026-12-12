@@ -20,7 +20,7 @@ Verification at this checkpoint (document redesign, image reading, delegation): 
 | AI | Local models on the user's or host's hardware. Admins choose the model service and a model per task, or Auto (implemented in step 4a). The host server has a model-routing agent; its exact interface is still unknown. |
 | External data | Use live, real data to the extent reasonable: flight schedules and status, address and place search. **Address search (2026-12-04):** Photon (photon.komoot.io, OpenStreetMap data, no key), called from the server; switchable with `HOKU_ADDRESS_SEARCH_URL`. **Flights (2026-12-05):** FlightAware AeroAPI. Scraping flightaware.com pages was considered and rejected: its terms allow site access only by a person in a browser, with an exception for its APIs. The key belongs to the group (admin Flight data setting or `HOKU_FLIGHTAWARE_KEY`) and never reaches the browser. |
 | Email ingestion | Dropped; manual upload and pasted text remain. |
-| Legacy single-user app | Retired. Its code path (`HOKU_ACCESS_DEMO=0`, `instance/hoku-legacy.db`) is still present and is scheduled for removal. |
+| Legacy single-user app | Removed 2026-12-11: there is one mode, with accounts, and every trip request needs a signed-in user. `HOKU_ACCESS_DEMO` no longer does anything. Nothing reads `instance/hoku-legacy.db`; the file was left in place for the user to delete or keep. The `travelers` table is retired but stays in the schema so existing databases remain compatible (people come from trip sharing). `HOKU_DB` can point the app at another database file. The sample-trip scripts (`seed_benchmark.py`, `seed_multicity.py`) refuse to run unless `HOKU_DB` is set. |
 | Name | A new Hawaiian-flavored name is under discussion (candidates: Holoholo, Huakaʻi). |
 
 ### Feature status
@@ -116,14 +116,14 @@ These notes are for whoever sets Hoku up on the friend's server (person or agent
 - **Database connections:** always use `with connect() as db:`. The connection commits (or rolls back on an error) and closes when the block ends, so don't use `db` after it. Before 2026-12-11 connections were left open, one more per request, which would eventually have used up the server's file handles. `tests/test_connections.py` covers this.
 - **Auth today:** `access_demo.py` keeps sessions in the `demo_sessions` table (SHA-256 of the token, the email and any acting-for), so sign-ins survive a server restart. They last 30 days; the cookie is `hoku_session` (HttpOnly, SameSite=Strict, Max-Age 30 days). The browser also remembers the last trip or trip-book screen (`hoku-last-view` in localStorage) and reopens it after a reload, so a phone that drops the page while in another app returns where it was. Write endpoints accept only JSON bodies.
 - **Frontend:** a single-page app in `static/app.js` that renders by assigning `innerHTML` built from template strings (escaped with `esc()`). Uses the browser History API for back/forward.
-- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (legacy), `changes`, `documents`, `settings`, `document_agenda` (what each document added or couldn't add). Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`, `account_delegates`. Unused but kept for old databases: `preparation_proposals`.
+- **Main tables:** `trips`, `events`, `destinations`, `hotel_stays`, `travelers` (retired, unused), `changes`, `documents`, `settings`, `document_agenda` (what each document added or couldn't add). Access tables: `demo_users`, `demo_trip_owners`, `demo_trip_grants`, `demo_acknowledgments`, `account_delegates`. Unused but kept for old databases: `preparation_proposals`.
 - **Time handling:** events store local date and time plus an IANA zone per endpoint. UTC instants are derived, never guessed: non-existent DST times are rejected and repeated hours require choosing an occurrence.
 
 ### API routes
 
 GET: `/api/health`, `/api/zones`, `/api/session`, `/api/trips`, `/api/trips/{id}`, `/api/personal-calendar`, `/api/trips/{id}/personal-book[.docx]`, `/api/trips/{id}/documents/{doc}[/source|/view]`.
 
-POST: `/api/demo-session`, `/api/account/delegates`, `/api/account/act-as`, `/api/admin/users`, `/api/admin/ai`, `/api/admin/ai/models`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `travelers` (legacy), `assistant`, and `documents/{doc}/{remove|restore|rescan|undo-agenda}`.
+POST: `/api/demo-session`, `/api/account/delegates`, `/api/account/act-as`, `/api/admin/users`, `/api/admin/ai`, `/api/admin/ai/models`, `/api/location-reference`, `/api/trips`, and `/api/trips/{id}/` followed by `edit`, `lifecycle`, `access`, `acknowledge`, `events`, `events-preview`, `event-action`, `hotel-stays`, `destinations`, `documents`, `assistant`, and `documents/{doc}/{remove|restore|rescan|undo-agenda}`.
 
 ## History (condensed)
 

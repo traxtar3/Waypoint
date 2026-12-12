@@ -15,7 +15,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_calendar_and_trip_book_follow_trip_access(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 owner, alex = access.login(db, "alex@example.invalid")
@@ -95,7 +95,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_trip_references_are_unique_and_stable(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 initial = db.execute(
@@ -126,7 +126,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_last_administrator_cannot_be_demoted(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin = access.account(db, "admin@example.invalid")
@@ -162,7 +162,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_sign_in_survives_restart_and_keeps_acting_for(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 alex = access.account(db, "alex@example.invalid")
@@ -188,7 +188,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_admin_account_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin = access.account(db, "admin@example.invalid")
@@ -250,7 +250,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_account_removal_transfers_shared_trip_and_archives_when_due(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin = access.account(db, "admin@example.invalid")
@@ -308,7 +308,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_mvp_account_workflow(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "mvp.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 alex, _ = access.login(db, "alex@example.invalid")
@@ -430,7 +430,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_explicit_editor_access(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 morgan = access.account(db, "rivera@demo.now")
@@ -456,7 +456,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_changes_only_require_review_by_other_users(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 alex = access.account(db, "alex@example.invalid")
@@ -495,7 +495,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_permanent_delete_requires_deleted_trip_and_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 trip = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
@@ -532,7 +532,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_event_status_and_immediate_delete(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 trip = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
@@ -562,7 +562,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_acknowledge_only_reviewed_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 user = access.account(db, "alex@example.invalid")
@@ -584,7 +584,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_permissions_and_editors(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 alex = access.account(db, "ALEX@EXAMPLE.INVALID")
@@ -625,7 +625,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_server_checks_and_trip_edit(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 a, _ = access.login(db, "alex@example.invalid")
@@ -670,7 +670,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_admin_has_full_access_to_other_owners_trip(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin, _ = access.login(db, "admin@example.invalid")
@@ -763,7 +763,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_admin_promotion_grants_full_trip_access(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin, _ = access.login(db, "admin@example.invalid")
@@ -797,7 +797,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_trip_retention_deadline_and_expiry(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 trip = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
@@ -830,7 +830,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_existing_retention_removes_only_deleted_items(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "access.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 db.execute("UPDATE events SET deleted_at=CURRENT_TIMESTAMP WHERE id=3")
@@ -861,7 +861,7 @@ class AccessDemoTest(unittest.TestCase):
     def test_delegate_acts_for_principal(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "delegation.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 db.execute(

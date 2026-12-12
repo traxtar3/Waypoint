@@ -25,7 +25,6 @@ import importlib.util
 from hoku_env import env
 
 ROOT = Path(__file__).resolve().parent
-ACCESS_DEMO = env("ACCESS_DEMO", "1" if __name__ == "__main__" else "0") == "1"
 
 
 def _db_file(name, old_name):
@@ -34,11 +33,7 @@ def _db_file(name, old_name):
     return old if old.exists() and not new.exists() else new
 
 
-DB = (
-    _db_file("hoku.db", "access-demo.db")
-    if ACCESS_DEMO
-    else Path(env("DB", _db_file("hoku-legacy.db", "waypoint.db")))
-)
+DB = Path(env("DB", "") or _db_file("hoku.db", "access-demo.db"))
 STATIC = ROOT / "static"
 TYPES = {
     "Flight",
@@ -107,6 +102,8 @@ def connect():
 
 
 def init():
+    # The travelers table is retired (people come from trip sharing) but kept so
+    # existing databases stay compatible; trips may still have rows in it.
     with connect() as db:
         db.executescript(
             """CREATE TABLE IF NOT EXISTS trips(
@@ -161,8 +158,7 @@ def init():
         intake.migrate(db)
         doc_reader.migrate(db)
         db.execute("UPDATE trips SET state='Planning' WHERE state='Approved'")
-        if ACCESS_DEMO:
-            access_demo.migrate(db)
+        access_demo.migrate(db)
         # Migrate only the explicitly fictional benchmark placeholders, never infer real identifiers.
         fixture = db.execute(
             "SELECT value FROM settings WHERE key='fictional_book_benchmark_v1'"
@@ -247,23 +243,17 @@ def init():
                     ),
                 ],
             )
-            db.executemany(
-                "INSERT INTO travelers(trip_id,name,role) VALUES(?,?,?)",
-                [(tid, "Alex Morgan", "Traveler"), (tid, "Casey Lee", "Coordinator")],
-            )
             db.execute("INSERT INTO settings VALUES('initialized','1')")
-            if ACCESS_DEMO:
-                db.execute(
-                    "INSERT INTO demo_trip_owners VALUES(?,'alex@example.invalid')",
-                    (tid,),
-                )
-                db.execute(
-                    "INSERT INTO demo_trip_grants VALUES(?,'casey@example.invalid','read',0)",
-                    (tid,),
-                )
-                sample_data.seed(db, tid)
-        if ACCESS_DEMO:
-            sample_data.seed_event_bio(db)
+            db.execute(
+                "INSERT INTO demo_trip_owners VALUES(?,'alex@example.invalid')",
+                (tid,),
+            )
+            db.execute(
+                "INSERT INTO demo_trip_grants VALUES(?,'casey@example.invalid','read',0)",
+                (tid,),
+            )
+            sample_data.seed(db, tid)
+        sample_data.seed_event_bio(db)
 
 
 def clean(value, limit=500):
@@ -392,13 +382,12 @@ def change_trip_lifecycle(db, trip, payload):
             raise ValueError(
                 "Only a deleted trip can be permanently deleted; enter DELETE to confirm."
             )
-        if ACCESS_DEMO:
-            for table in (
-                "demo_acknowledgments",
-                "demo_trip_grants",
-                "demo_trip_owners",
-            ):
-                db.execute(f"DELETE FROM {table} WHERE trip_id=?", (tid,))
+        for table in (
+            "demo_acknowledgments",
+            "demo_trip_grants",
+            "demo_trip_owners",
+        ):
+            db.execute(f"DELETE FROM {table} WHERE trip_id=?", (tid,))
         db.execute(
             "DELETE FROM document_agenda WHERE trip_id=? OR document_id IN (SELECT id FROM documents WHERE trip_id=?)",
             (tid, tid),
@@ -560,15 +549,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/zones":
             return self.send(200, itinerary.zones())
         if path == "/api/session":
-            if not ACCESS_DEMO:
-                return self.send(200, {"demo": False})
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 real = access_demo.signed_in(db, self.headers)
                 return self.send(
                     200,
                     {
-                        "demo": True,
                         "user": user,
                         "users": access_demo.users(db),
                         "delegates": (
@@ -590,29 +576,28 @@ class Handler(BaseHTTPRequestHandler):
                     dict(r)
                     for r in db.execute("SELECT * FROM trips ORDER BY start_date")
                 ]
-                if ACCESS_DEMO:
-                    user = access_demo.current(db, self.headers)
-                    if not user:
-                        return self.send(401, {"error": "Sign in required"})
-                    rows = [
-                        {**r, **access_demo.info(db, r["id"], user)}
-                        for r in rows
-                        if access_demo.rights(db, r["id"], user)
-                    ]
+                user = access_demo.current(db, self.headers)
+                if not user:
+                    return self.send(401, {"error": "Sign in required"})
+                rows = [
+                    {**r, **access_demo.info(db, r["id"], user)}
+                    for r in rows
+                    if access_demo.rights(db, r["id"], user)
+                ]
                 return self.send(200, rows)
-        if path == "/api/admin/ai" and ACCESS_DEMO:
+        if path == "/api/admin/ai":
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 if not user or user["role"] != "admin":
                     return self.send(403, {"error": "Administrator required"})
                 return self.send(200, ai_settings(ai.config(db)))
-        if path == "/api/admin/flight-data" and ACCESS_DEMO:
+        if path == "/api/admin/flight-data":
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 if not user or user["role"] != "admin":
                     return self.send(403, {"error": "Administrator required"})
                 return self.send(200, flight_data.public(flight_data.config(db)))
-        if path == "/api/personal-calendar" and ACCESS_DEMO:
+        if path == "/api/personal-calendar":
             # The signed-in user's own travel: trips they own or attend.
             with connect() as db:
                 user = access_demo.current(db, self.headers)
@@ -633,7 +618,7 @@ class Handler(BaseHTTPRequestHandler):
                     ],
                 )
         book_route = re.fullmatch(r"/api/trips/(\d+)/personal-book(\.docx)?", path)
-        if book_route and ACCESS_DEMO:
+        if book_route:
             with connect() as db:
                 user = access_demo.current(db, self.headers)
                 if not user:
@@ -689,7 +674,7 @@ class Handler(BaseHTTPRequestHandler):
                 trip = db.execute(
                     "SELECT deleted_at FROM trips WHERE id=?", (tid,)
                 ).fetchone()
-                if ACCESS_DEMO and not access_demo.rights(
+                if not access_demo.rights(
                     db, tid, access_demo.current(db, self.headers)
                 ):
                     return self.send(404, {"error": "Trip not found"})
@@ -732,18 +717,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not t:
                     return self.send(404, {"error": "Trip not found"})
                 result = dict(t)
-                if ACCESS_DEMO:
-                    user = access_demo.current(db, self.headers)
-                    if not access_demo.rights(db, t["id"], user):
-                        return self.send(404, {"error": "Trip not found"})
-                    result.update(access_demo.info(db, t["id"], user))
-                    result["unread_changes"] = access_demo.unread(db, t["id"], user)
-                    result["attendees"] = access_demo.attendees(db, t["id"])
-                    if result["can_manage_access"]:
-                        result["grants"] = access_demo.grants(db, t["id"])
+                user = access_demo.current(db, self.headers)
+                if not access_demo.rights(db, t["id"], user):
+                    return self.send(404, {"error": "Trip not found"})
+                result.update(access_demo.info(db, t["id"], user))
+                result["unread_changes"] = access_demo.unread(db, t["id"], user)
+                result["attendees"] = access_demo.attendees(db, t["id"])
+                if result["can_manage_access"]:
+                    result["grants"] = access_demo.grants(db, t["id"])
                 for name, query in [
                     ("events", "day,start,id"),
-                    ("travelers", "id"),
                     ("changes", "id DESC"),
                     ("destinations", "position,id"),
                     ("hotel_stays", "checkin_day,checkin_time,id"),
@@ -760,12 +743,11 @@ class Handler(BaseHTTPRequestHandler):
                             (t["id"],),
                         )
                     ]
-                if ACCESS_DEMO:
-                    cursor = access_demo.reviewed_through(db, t["id"], user)
-                    for change in result["changes"]:
-                        change["unreviewed"] = change[
-                            "id"
-                        ] > cursor and not access_demo.own_change(change, user)
+                cursor = access_demo.reviewed_through(db, t["id"], user)
+                for change in result["changes"]:
+                    change["unreviewed"] = change[
+                        "id"
+                    ] > cursor and not access_demo.own_change(change, user)
                 result["deleted_events"] = [
                     dict(r)
                     for r in db.execute(
@@ -808,117 +790,112 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Object required")
             path = urlsplit(self.path).path
             with connect() as db:
-                user = None
-                if ACCESS_DEMO:
-                    if path == "/api/demo-session":
-                        token, user = access_demo.login(db, p.get("email"))
+                if path == "/api/demo-session":
+                    token, user = access_demo.login(db, p.get("email"))
+                    return self.send(
+                        200,
+                        {"user": user},
+                        cookie="hoku_session="
+                        + token
+                        + "; HttpOnly; SameSite=Strict; Path=/; Max-Age="
+                        + str(access_demo.SESSION_DAYS * 86400),
+                    )
+                user = access_demo.current(db, self.headers)
+                if not user:
+                    return self.send(401, {"error": "Sign in required"})
+                if path == "/api/account/delegates":
+                    real = access_demo.signed_in(db, self.headers)
+                    access_demo.set_delegate(db, real, p)
+                    db.commit()
+                    return self.send(
+                        200, {"delegates": access_demo.delegates(db, real["email"])}
+                    )
+                if path == "/api/account/act-as":
+                    access_demo.act_as(db, self.headers, p.get("email"))
+                    return self.send(200, {"ok": True})
+                if path in ("/api/admin/ai", "/api/admin/ai/models"):
+                    if user["role"] != "admin":
+                        return self.send(403, {"error": "Administrator required"})
+                    if path == "/api/admin/ai":
+                        cfg = ai.save(db, p)
+                        db.commit()
+                        return self.send(200, ai_settings(cfg))
+                    # Check a connection with unsaved settings (falls back to saved key).
+                    saved = ai.config(db)
+                    trial = {**saved, **p}
+                    if not trial.get("api_key"):
+                        trial["api_key"] = saved["api_key"]
+                    trial.pop("clear_api_key", None)
+                    try:
+                        trial = ai.validate(trial)
+                        models = ai.list_models(trial, fresh=True)
+                    except ValueError as exc:
+                        return self.send(200, {"ok": False, "error": str(exc)})
+                    return self.send(
+                        200, {"ok": True, "models": models, "plan": ai.plan(trial)}
+                    )
+                if path == "/api/admin/flight-data":
+                    if user["role"] != "admin":
+                        return self.send(403, {"error": "Administrator required"})
+                    cfg = flight_data.save(db, p)
+                    db.commit()
+                    return self.send(200, flight_data.public(cfg))
+                if path == "/api/admin/users":
+                    if user["role"] != "admin":
+                        return self.send(403, {"error": "Administrator required"})
+                    access_demo.manage_user(db, user, p)
+                    db.commit()
+                    return self.send(200, {"ok": True})
+                access_demo.attribute_changes(db, user)
+                match = re.match(r"^/api/trips/(\d+)(?:/|$)", path)
+                if match:
+                    tid = int(match[1])
+                    rights = access_demo.rights(db, tid, user)
+                    if not rights:
+                        return self.send(404, {"error": "Trip not found"})
+                    if path == f"/api/trips/{tid}/assistant":
+                        full_trip = db.execute(
+                            "SELECT * FROM trips WHERE id=? AND deleted_at IS NULL",
+                            (tid,),
+                        ).fetchone()
+                        if not full_trip:
+                            return self.send(404, {"error": "Trip not found"})
                         return self.send(
                             200,
-                            {"user": user},
-                            cookie="hoku_session="
-                            + token
-                            + "; HttpOnly; SameSite=Strict; Path=/; Max-Age="
-                            + str(access_demo.SESSION_DAYS * 86400),
-                        )
-                    user = access_demo.current(db, self.headers)
-                    if not user:
-                        return self.send(401, {"error": "Sign in required"})
-                    if path == "/api/account/delegates":
-                        real = access_demo.signed_in(db, self.headers)
-                        access_demo.set_delegate(db, real, p)
-                        db.commit()
-                        return self.send(
-                            200, {"delegates": access_demo.delegates(db, real["email"])}
-                        )
-                    if path == "/api/account/act-as":
-                        access_demo.act_as(db, self.headers, p.get("email"))
-                        return self.send(200, {"ok": True})
-                    if path in ("/api/admin/ai", "/api/admin/ai/models"):
-                        if user["role"] != "admin":
-                            return self.send(403, {"error": "Administrator required"})
-                        if path == "/api/admin/ai":
-                            cfg = ai.save(db, p)
-                            db.commit()
-                            return self.send(200, ai_settings(cfg))
-                        # Check a connection with unsaved settings (falls back to saved key).
-                        saved = ai.config(db)
-                        trial = {**saved, **p}
-                        if not trial.get("api_key"):
-                            trial["api_key"] = saved["api_key"]
-                        trial.pop("clear_api_key", None)
-                        try:
-                            trial = ai.validate(trial)
-                            models = ai.list_models(trial, fresh=True)
-                        except ValueError as exc:
-                            return self.send(200, {"ok": False, "error": str(exc)})
-                        return self.send(
-                            200, {"ok": True, "models": models, "plan": ai.plan(trial)}
-                        )
-                    if path == "/api/admin/flight-data":
-                        if user["role"] != "admin":
-                            return self.send(403, {"error": "Administrator required"})
-                        cfg = flight_data.save(db, p)
-                        db.commit()
-                        return self.send(200, flight_data.public(cfg))
-                    if path == "/api/admin/users":
-                        if user["role"] != "admin":
-                            return self.send(403, {"error": "Administrator required"})
-                        access_demo.manage_user(db, user, p)
-                        db.commit()
-                        return self.send(200, {"ok": True})
-                    access_demo.attribute_changes(db, user)
-                    match = re.match(r"^/api/trips/(\d+)(?:/|$)", path)
-                    if match:
-                        tid = int(match[1])
-                        rights = access_demo.rights(db, tid, user)
-                        if not rights:
-                            return self.send(404, {"error": "Trip not found"})
-                        if path == f"/api/trips/{tid}/assistant":
-                            full_trip = db.execute(
-                                "SELECT * FROM trips WHERE id=? AND deleted_at IS NULL",
-                                (tid,),
-                            ).fetchone()
-                            if not full_trip:
-                                return self.send(404, {"error": "Trip not found"})
-                            return self.send(
-                                200,
-                                assistant.ask(
-                                    db,
-                                    full_trip,
-                                    p.get("question"),
-                                    p.get("history"),
-                                    access_demo.attendees(db, tid),
-                                    ai.config(db),
-                                ),
-                            )
-                        if path == f"/api/trips/{tid}/acknowledge":
-                            access_demo.acknowledge(db, tid, user, p.get("through"))
-                            db.commit()
-                            return self.send(200, {"ok": True})
-                        if path == f"/api/trips/{tid}/access":
-                            if rights not in access_demo.FULL_ACCESS:
-                                return self.send(
-                                    403,
-                                    {
-                                        "error": "Only the trip owner or an administrator can change access"
-                                    },
-                                )
-                            access_demo.grant(
+                            assistant.ask(
                                 db,
-                                tid,
-                                user,
-                                p.get("email"),
-                                p.get("permission"),
-                                p.get("attendee", False),
+                                full_trip,
+                                p.get("question"),
+                                p.get("history"),
+                                access_demo.attendees(db, tid),
+                                ai.config(db),
+                            ),
+                        )
+                    if path == f"/api/trips/{tid}/acknowledge":
+                        access_demo.acknowledge(db, tid, user, p.get("through"))
+                        db.commit()
+                        return self.send(200, {"ok": True})
+                    if path == f"/api/trips/{tid}/access":
+                        if rights not in access_demo.FULL_ACCESS:
+                            return self.send(
+                                403,
+                                {
+                                    "error": "Only the trip owner or an administrator can change access"
+                                },
                             )
-                            db.commit()
-                            return self.send(200, {"ok": True})
-                        # Anyone on the trip may check a flight's live status.
-                        if (
-                            rights == "read"
-                            and path != f"/api/trips/{tid}/flight-status"
-                        ):
-                            return self.send(403, {"error": "Read-only access"})
+                        access_demo.grant(
+                            db,
+                            tid,
+                            user,
+                            p.get("email"),
+                            p.get("permission"),
+                            p.get("attendee", False),
+                        )
+                        db.commit()
+                        return self.send(200, {"ok": True})
+                    # Anyone on the trip may check a flight's live status.
+                    if rights == "read" and path != f"/api/trips/{tid}/flight-status":
+                        return self.send(403, {"error": "Read-only access"})
                 if path == "/api/address-search":
                     return self.send(
                         200,
@@ -967,8 +944,7 @@ class Handler(BaseHTTPRequestHandler):
                             clean(p.get("description", ""), 2000),
                         ),
                     ).lastrowid
-                    if ACCESS_DEMO:
-                        access_demo.assign(db, tid, user, p.get("owner_email"))
+                    access_demo.assign(db, tid, user, p.get("owner_email"))
                     if destinations:
                         for d in destinations:
                             itinerary.add_destination(db, tid, d)
@@ -1025,8 +1001,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(404, {"error": "Trip not found"})
                     if parts[3] == "lifecycle":
                         if (
-                            ACCESS_DEMO
-                            and p.get("action") == "purge"
+                            p.get("action") == "purge"
                             and access_demo.rights(db, tid, user)
                             not in access_demo.FULL_ACCESS
                         ):
@@ -1052,7 +1027,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not duplicate:
                             db.execute(
                                 "UPDATE documents SET uploaded_by=? WHERE id=?",
-                                (user["email"] if user else None, did),
+                                (user["email"], did),
                             )
                         db.commit()
                         if not duplicate:
@@ -1122,17 +1097,6 @@ class Handler(BaseHTTPRequestHandler):
                         itinerary.event_action(db, trip, p)
                         db.commit()
                         return self.send(200, {"ok": True})
-                    if parts[3] == "travelers":
-                        if ACCESS_DEMO:
-                            raise ValueError("Use Share to add travelers by email")
-                        name, role = clean(p["name"]), clean(p["role"])
-                        if not name or not role:
-                            raise ValueError("Name and role required")
-                        db.execute(
-                            "INSERT INTO travelers(trip_id,name,role) VALUES(?,?,?)",
-                            (tid, name, role),
-                        )
-                        return self.send(201, {"ok": True})
                     if parts[3] in {"events", "events-preview"}:
                         before = (
                             db.execute(
@@ -1183,6 +1147,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init()
     doc_worker.start(connect, TYPES)
-    port = int(env("PORT", "8790" if ACCESS_DEMO else "8788"))
+    port = int(env("PORT", "8790"))
     print(f"Hoku: http://127.0.0.1:{port}", flush=True)
     RetentionServer(("127.0.0.1", port), Handler).serve_forever()

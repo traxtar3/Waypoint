@@ -109,7 +109,6 @@ class TripAITest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         patches = [
             patch.object(app, "DB", Path(tmp.name) / "trip-ai.db"),
-            patch.object(app, "ACCESS_DEMO", True),
             patch.object(doc_reader.location_reference, "search", fake_city_search),
         ]
         for p in patches:

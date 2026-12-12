@@ -1,6 +1,7 @@
 """Create an independent, explicitly fictional time-zone/date-line benchmark."""
 
 import app
+from hoku_env import env
 import itinerary
 
 KEY = "fictional_multicity_benchmark_v1"
@@ -90,6 +91,9 @@ def seed():
                     confirmation_number=f"DEMO-H{i}",
                 ),
             )
+        db.execute(
+            "INSERT INTO demo_trip_owners VALUES(?,'alex@example.invalid')", (tid,)
+        )
         db.execute("INSERT INTO settings(key,value) VALUES(?,?)", (KEY, str(tid)))
         db.execute(
             "INSERT INTO changes(trip_id,detail) VALUES(?,?)",
@@ -99,4 +103,8 @@ def seed():
 
 
 if __name__ == "__main__":
+    if not env("DB"):
+        raise SystemExit(
+            "Set HOKU_DB to a throwaway database file first; sample trips don't belong in the live one."
+        )
     print("Multi-city benchmark trip ID:", seed())

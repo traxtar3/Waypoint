@@ -1,6 +1,7 @@
 """Fictional benchmark for a detailed, multi-day trip book. No source travel records."""
 
 import app
+from hoku_env import env
 import re
 
 KEY = "fictional_book_benchmark_v1"
@@ -274,20 +275,20 @@ def seed():
                 "INSERT INTO events(trip_id,day,start,end,kind,title,location,notes,status,confirmation_number) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (tid, "2027-03-" + d, s, e, k, t, l, notes, st, confirmation),
             )
-        db.executemany(
-            "INSERT INTO travelers(trip_id,name,role) VALUES(?,?,?)",
-            [
-                (tid, "Jordan Example", "Traveler"),
-                (tid, "Taylor Example", "Coordinator"),
-            ],
-        )
         db.execute(
             "INSERT INTO changes(trip_id,detail) VALUES(?,?)",
             (tid, "Loaded fictional benchmark fixture"),
+        )
+        db.execute(
+            "INSERT INTO demo_trip_owners VALUES(?,'alex@example.invalid')", (tid,)
         )
         db.execute("INSERT INTO settings(key,value) VALUES(?,?)", (KEY, str(tid)))
         return tid
 
 
 if __name__ == "__main__":
-    print(f"Benchmark trip ID: {seed()}")
+    if not env("DB"):
+        raise SystemExit(
+            "Set HOKU_DB to a throwaway database file first; sample trips don't belong in the live one."
+        )
+    print("Benchmark trip ID:", seed())

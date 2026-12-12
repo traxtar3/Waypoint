@@ -280,7 +280,7 @@ class AITest(unittest.TestCase):
     def test_admin_settings_api(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             app, "DB", Path(tmp) / "ai.db"
-        ), patch.object(app, "ACCESS_DEMO", True):
+        ):
             app.init()
             with app.connect() as db:
                 admin, _ = access.login(db, "admin@example.invalid")

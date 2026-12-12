@@ -1002,7 +1002,7 @@ function previewName(u) {
 }
 function accountSettingsPreview() {
   const user = demoSession?.user;
-  if (!demoSession?.demo || !user) {
+  if (!user) {
     dashboard("accounts");
     return;
   }
@@ -1279,8 +1279,6 @@ function accountHome() {
   if ($("#account-back")) $("#account-back").onclick = () => dashboard();
 }
 function travelTeamRows(t) {
-  if (!demoSession?.demo)
-    return t.travelers.map((u) => ({ name: u.name, role: u.role }));
   const members = (t.attendees || []).map((u) => ({
     name: u.name,
     role: u.email,
@@ -1619,7 +1617,7 @@ function tripCountdown(t) {
 function showIdentity() {
   $("#identity-label").textContent = demoSession.user?.acting_by
     ? `${demoSession.user.acting_by.email} · acting for ${demoSession.user.email}`
-    : demoSession.user?.email || "LOCAL ACCOUNT";
+    : demoSession.user?.email || "Not signed in";
   $("#identity-label").classList.toggle(
     "acting",
     !!demoSession.user?.acting_by,
@@ -1629,9 +1627,9 @@ async function dashboard(page = "home") {
   rememberView(page === "accounts" ? "accounts" : "dashboard");
   active = null;
   nav(page);
-  demoSession = await api("/api/session").catch(() => ({ demo: false }));
+  demoSession = await api("/api/session");
   showIdentity();
-  if (demoSession.demo && (page === "accounts" || !demoSession.user)) {
+  if (page === "accounts" || !demoSession.user) {
     accountHome();
     return;
   }
@@ -1643,7 +1641,6 @@ async function dashboard(page = "home") {
   const visible = list
     .filter(
       (t) =>
-        !demoSession.demo ||
         adminScope ||
         (demoScope === "mine"
           ? t.owner_email === demoSession.user.email || t.attendee
@@ -1660,7 +1657,7 @@ async function dashboard(page = "home") {
               ? !["Complete", "Cancelled"].includes(t.state)
               : t.state === dashboardFilter)),
     );
-  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions">${demoSession.demo ? `<label>Scope<select id="demo-scope">${scopeOptions()}</select></label>` : ""}<label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button><button id="flight-settings">Flight data</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoSession.demo && demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span>${t.deleted_at ? `<h2>${esc(t.title)}</h2>` : `<h2 class="trip-title-link" data-trip="${t.id}" role="button" tabindex="0" title="Open trip">${esc(t.title)}</h2>`}<div class="trip-destination">${esc(t.destination)}${demoSession.demo && demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${!demoSession.demo || t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
+  screen.innerHTML = `<div class="dashboard-toolbar"><h1>Trips</h1><div class="view-actions"><label>Scope<select id="demo-scope">${scopeOptions()}</select></label><label>Show<select id="trip-filter">${filters.map((f) => `<option ${f === dashboardFilter ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>${demoSession.user?.role === "admin" ? '<button id="manage-users">Manage users</button><button id="ai-settings">AI settings</button><button id="flight-settings">Flight data</button>' : ""}${adminScope ? '<label>Trip reference<input id="admin-reference-search" type="search" placeholder="Search code" maxlength="6"></label>' : ""}${demoScope === "mine" ? '<button id="dashboard-calendar">Calendar</button>' : ""}<button class="primary" id="new">+ New trip</button></div></div><div class="grid trip-grid">${visible.map((t) => `<article class="card trip-tile" data-trip-reference="${esc(t.trip_reference || "")}"><span class="status">${esc(t.deleted_at ? "Deleted" : t.state)}</span>${t.deleted_at ? `<h2>${esc(t.title)}</h2>` : `<h2 class="trip-title-link" data-trip="${t.id}" role="button" tabindex="0" title="Open trip">${esc(t.title)}</h2>`}<div class="trip-destination">${esc(t.destination)}${demoScope !== "mine" ? `<span class="trip-owner">Owner: ${esc(t.owner_email || "removed")}</span>` : ""}</div><p class="trip-dates">${esc(formatTripDates(t))}</p><p class="trip-countdown">${esc(tripCountdown(t))}</p><div class="tile-actions">${t.deleted_at ? `<button data-restore="${t.id}" ${t.can_edit === false ? "disabled" : ""}>Restore trip</button>${t.can_manage_access ? `<button class="danger" data-purge="${t.id}">Permanently delete</button>` : ""}` : `<button data-trip="${t.id}">Open trip</button><button data-book-trip="${t.id}">Trip book</button>${t.can_edit !== false ? `<button data-edit-trip="${t.id}">Edit trip</button>` : `<span class="muted">Read only</span>${t.can_delete ? `<button class="danger" data-admin-delete="${t.id}">Delete trip</button>` : ""}`}`}${t.trip_reference ? `<small class="trip-card-reference" title="Trip reference">${esc(t.trip_reference)}</small>` : ""}</div></article>`).join("") || '<p class="muted">No trips match this view.</p>'}</div>`;
   if ($("#manage-users")) $("#manage-users").onclick = manageUsers;
   if ($("#ai-settings")) $("#ai-settings").onclick = aiSettings;
   if ($("#flight-settings")) $("#flight-settings").onclick = flightSettings;
@@ -3517,11 +3514,11 @@ function renderTrip() {
   const visibleDays = days.filter(
     (d) => agendaDay === "all" || agendaDay === d,
   );
-  screen.innerHTML = `<div class="hero"><div><div class="eyebrow">TRIP WORKSPACE${t.trip_reference ? ` · ${esc(t.trip_reference)}` : ""}</div><h1>${esc(t.title)}</h1><p>${esc(t.destination)} · ${dates(t.start_date, t.end_date)}</p><p>${esc(t.description)}</p></div><div class="trip-actions"><label>Trip status<select id="trip-status">${states.map((s) => `<option ${s === t.state ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label><div class="view-actions"><button id="undo" ${stackFor(id).length ? "" : "disabled"} title="Undo last saved agenda edit in this session">Undo last</button><button class="primary" id="add">+ Agenda item</button></div>${demoSession?.demo ? '<button id="trip-assistant" class="trip-assistant-wide">Trip assistant</button>' : ""}</div></div>
+  screen.innerHTML = `<div class="hero"><div><div class="eyebrow">TRIP WORKSPACE${t.trip_reference ? ` · ${esc(t.trip_reference)}` : ""}</div><h1>${esc(t.title)}</h1><p>${esc(t.destination)} · ${dates(t.start_date, t.end_date)}</p><p>${esc(t.description)}</p></div><div class="trip-actions"><label>Trip status<select id="trip-status">${states.map((s) => `<option ${s === t.state ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label><div class="view-actions"><button id="undo" ${stackFor(id).length ? "" : "disabled"} title="Undo last saved agenda edit in this session">Undo last</button><button class="primary" id="add">+ Agenda item</button></div><button id="trip-assistant" class="trip-assistant-wide">Trip assistant</button></div></div>
     <div class="destination-bar"><div><span class="eyebrow">DESTINATIONS</span><div class="destination-chips">${cities.map((d) => `<span class="destination-chip">${esc(d.name)}</span>`).join("") || '<span class="muted">No destinations added</span>'}</div></div><button id="add-city">+ Add city</button></div>
     <div class="layout ${agendaView === "calendar" ? "calendar-layout" : ""}"><div class="panel"><div class="section-head agenda-header"><h2>${agendaView === "reservations" ? "Reservations" : "Daily agenda"}</h2><div class="view-actions"><button id="list-view" class="${agendaView === "list" ? "selected" : ""}">List</button><button id="calendar-view" class="${agendaView === "calendar" ? "selected" : ""}">Calendar</button><button id="reservations-view" class="${agendaView === "reservations" ? "selected" : ""}">Reservations</button><button id="print">Trip book</button></div></div>${agendaView === "reservations" ? "" : `<div class="day-tabs" aria-label="Filter by date"><button data-day="all" class="${agendaDay === "all" ? "selected" : ""}">All days</button>${days.map((d) => `<button data-day="${esc(d)}" class="${agendaDay === d ? "selected" : ""}">${esc(dayLabel(d))}<small>${projected.filter((e) => e.day === d).length} items</small></button>`).join("")}</div><p class="muted">All times shown locally</p>`}
       ${agendaView === "reservations" ? reservationsPanel(t) : agendaView === "calendar" ? calendar(t, days, filtered) : renderAgendaList(t, visibleDays, filtered)}</div>
-    <aside><div class="panel"><div class="section-head"><h3>Travel team</h3><button id="traveler" ${demoSession?.demo && !t.can_manage_access ? "disabled" : ""}>+ Add</button></div>${
+    <aside><div class="panel"><div class="section-head"><h3>Travel team</h3><button id="traveler" ${!t.can_manage_access ? "disabled" : ""}>+ Add</button></div>${
       travelTeamRows(t)
         .map(
           (x) =>
@@ -3532,17 +3529,7 @@ function renderTrip() {
   $("#undo").onclick = undoLast;
   $("#add").onclick = () =>
     eventModal(agendaDay === "all" ? {} : { day: agendaDay });
-  $("#traveler").onclick = () =>
-    demoSession?.demo
-      ? manageDemoAccess(t)
-      : modal(
-          "Add traveler",
-          field("name", "Name") + field("role", "Role"),
-          async (data) => {
-            await api(`/api/trips/${id}/travelers`, data);
-            await trip(id);
-          },
-        );
+  $("#traveler").onclick = () => manageDemoAccess(t);
   $("#add-city").onclick = addCity;
   if ($("#add-flight"))
     $("#add-flight").onclick = () => eventModal({ kind: "Flight" });
@@ -3612,16 +3599,7 @@ function renderTrip() {
       agendaCity = e.target.value;
       renderTrip();
     };
-  $("#print").onclick = () => {
-    if (demoSession?.demo) demoBook(t);
-    else {
-      if (agendaView !== "list") {
-        agendaView = "list";
-        renderTrip();
-      }
-      window.print();
-    }
-  };
+  $("#print").onclick = () => demoBook(t);
   $("#list-view").onclick = () => {
     agendaView = "list";
     renderTrip();
@@ -3677,24 +3655,22 @@ function renderTrip() {
   if ($("#deleted-events"))
     $("#deleted-events").onclick = () => deletedAgendaItems(t);
   $("#change-history").onclick = () => reviewTripChanges(t);
-  if (demoSession?.demo) {
-    const controls = document.createElement("div");
-    controls.className = "view-actions demo-access-controls";
-    controls.innerHTML = `${t.can_edit === false ? '<span class="muted">Read only</span>' : ""}${t.unread_changes ? `<button id="ack-demo" class="new-change-banner">New changes (${t.unread_changes})</button>` : "&nbsp;"}`;
-    if (t.unread_changes || t.can_edit === false) screen.prepend(controls);
-    $("#trip-assistant").onclick = () => tripAssistant(t);
-    if ($("#ack-demo")) $("#ack-demo").onclick = () => reviewTripChanges(t);
-    if (t.can_edit === false) {
-      screen
-        .querySelectorAll(
-          "#trip-status,#undo,#add,#add-city,#traveler,#add-flight,#add-hotel,#upload-doc,[data-remove-doc],[data-slot-add],[data-edge]",
-        )
-        .forEach((el) => (el.disabled = true));
-      if (!t.can_delete) $("#delete-trip").disabled = true;
-      screen
-        .querySelectorAll("[draggable=true]")
-        .forEach((el) => (el.draggable = false));
-    }
+  const controls = document.createElement("div");
+  controls.className = "view-actions demo-access-controls";
+  controls.innerHTML = `${t.can_edit === false ? '<span class="muted">Read only</span>' : ""}${t.unread_changes ? `<button id="ack-demo" class="new-change-banner">New changes (${t.unread_changes})</button>` : "&nbsp;"}`;
+  if (t.unread_changes || t.can_edit === false) screen.prepend(controls);
+  $("#trip-assistant").onclick = () => tripAssistant(t);
+  if ($("#ack-demo")) $("#ack-demo").onclick = () => reviewTripChanges(t);
+  if (t.can_edit === false) {
+    screen
+      .querySelectorAll(
+        "#trip-status,#undo,#add,#add-city,#traveler,#add-flight,#add-hotel,#upload-doc,[data-remove-doc],[data-slot-add],[data-edge]",
+      )
+      .forEach((el) => (el.disabled = true));
+    if (!t.can_delete) $("#delete-trip").disabled = true;
+    screen
+      .querySelectorAll("[draggable=true]")
+      .forEach((el) => (el.draggable = false));
   }
 }
 async function reviewTripChanges(t) {
@@ -3738,8 +3714,8 @@ if (localStorage.getItem("hoku-theme") === "light")
     route ||= JSON.parse(localStorage.getItem("hoku-last-view") || "null");
   } catch {}
   if (route?.hoku && ["trip", "book"].includes(route.view)) {
-    demoSession = await api("/api/session").catch(() => ({ demo: false }));
-    if (!demoSession.demo || demoSession.user) {
+    demoSession = await api("/api/session");
+    if (demoSession.user) {
       showIdentity();
       return restoreView(route);
     }

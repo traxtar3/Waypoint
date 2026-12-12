@@ -22,10 +22,7 @@ class ConnectionsTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patcher in (
-            patch.object(app, "DB", Path(tmp.name) / "test.db"),
-            patch.object(app, "ACCESS_DEMO", True),
-        ):
+        for patcher in (patch.object(app, "DB", Path(tmp.name) / "test.db"),):
             patcher.start()
             self.addCleanup(patcher.stop)
         app.init()

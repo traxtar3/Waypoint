@@ -21,6 +21,7 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 | Variable | Purpose | Default |
 |---|---|---|
 | `HOKU_PORT` | HTTP port | `8790` |
+| `HOKU_DB` | Database file to use | `instance/hoku.db` |
 | `HOKU_AI_API` | Model service type: `ollama` or `openai` (any OpenAI-compatible API) | `ollama` |
 | `HOKU_AI_URL` | Model service address | `http://127.0.0.1:11434` |
 | `HOKU_AI_KEY` | API key for the model service, if it needs one | none |
