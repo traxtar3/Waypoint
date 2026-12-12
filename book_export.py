@@ -1,17 +1,12 @@
-"""Native Word (.docx) rendering of a trip book."""
+"""The trip book: a trip's agenda as printable lines, and as a Word (.docx) file."""
 
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
+from zoneinfo import ZoneInfo
 import re
 
-SECTIONS = (
-    ("cover", "Cover page"),
-    ("overview", "Trip overview"),
-    ("agenda", "Daily agenda"),
-    ("preparation", "Preparation notes"),
-)
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -27,181 +22,324 @@ def safe_text(value):
     )
 
 
-def paragraph(
-    text="",
-    style="Normal",
-    *,
-    page=False,
-    bold=False,
-    color=None,
-    fill=None,
-    center=False,
-    keep=False,
-):
-    props = f'<w:pStyle w:val="{style}"/>'
-    if keep:
-        props += "<w:keepNext/>"
-    if page:
-        props += "<w:pageBreakBefore/>"
-    if fill:
-        props += f'<w:shd w:val="clear" w:fill="{fill}"/>'
-    if center:
-        props += '<w:jc w:val="center"/>'
-    rp = ("<w:b/>" if bold else "") + (f'<w:color w:val="{color}"/>' if color else "")
-    content = "<w:br/>".join(
-        f'<w:t xml:space="preserve">{safe_text(line)}</w:t>'
-        for line in str(text or "").splitlines() or [""]
-    )
-    return f"<w:p><w:pPr>{props}</w:pPr><w:r><w:rPr>{rp}</w:rPr>{content}</w:r></w:p>"
+# ---- Agenda lines -----------------------------------------------------------
+# The browser preview and the Word file are both built from these lines, so they
+# always say the same thing.
+
+SHORT_AIRLINE = re.compile(
+    r"(Delta|United|American|Alaska|Hawaiian|Southwest|Frontier|Spirit)\b.*", re.I
+)
+
+# Fare class, meal and aircraft, as airline receipts word them. The book leaves
+# these out; anything else in a flight's notes is printed.
+BOOKING_DETAIL = re.compile(
+    r"\s*((Coach|Economy|Business|First|Premium\b.*) Class\b|(No )?Meal Service\b"
+    r"|Food for Purchase\b|(Boeing|Airbus|Embraer|Bombardier|Canadair)\b)",
+    re.I,
+)
 
 
-def table_row(values, widths, *, header=False, day=False):
-    cells = []
-    if day:
-        widths = [sum(widths)]
-    for value, width in zip(values, widths):
-        shade = "404040" if header else "808080" if day else None
-        props = f'<w:tcW w:w="{width}" w:type="dxa"/>'
-        if day:
-            props += '<w:gridSpan w:val="3"/>'
-        if shade:
-            props += f'<w:shd w:val="clear" w:fill="{shade}"/>'
-        cells.append(
-            f'<w:tc><w:tcPr>{props}<w:vAlign w:val="top"/></w:tcPr>{paragraph(value,"TableText",bold=header or day,color="FFFFFF" if shade else None,keep=day)}</w:tc>'
+def day_label(value):
+    return f"{date.fromisoformat(value):%A, %d %B %Y}"
+
+
+def _time(value):
+    return value.replace(":", "")
+
+
+def _join(parts, separator):
+    return separator.join(p for p in parts if p)
+
+
+def _gate(terminal, gate):
+    terminal, gate = (terminal or "").strip(), (gate or "").strip()
+    if terminal and "terminal" not in terminal.lower():
+        # "Terminal 2", but "South Terminal".
+        terminal = (
+            f"Terminal {terminal}" if len(terminal) <= 2 else f"{terminal} Terminal"
         )
-    rowprops = "<w:cantSplit/>" + ("<w:tblHeader/>" if header else "")
-    return f'<w:tr><w:trPr>{rowprops}</w:trPr>{"".join(cells)}</w:tr>'
+    return _join([terminal, gate and f"Gate {gate}"], ", ")
 
 
-def table(rows, widths):
-    grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
-    return (
-        f'<w:tbl><w:tblPr><w:tblW w:w="{sum(widths)}" w:type="dxa"/>'
-        '<w:tblBorders><w:bottom w:val="single" w:sz="4" w:color="B6B6B6"/><w:insideH w:val="single" w:sz="4" w:color="B6B6B6"/></w:tblBorders>'
-        '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>'
-        f'</w:tblPr><w:tblGrid>{grid}</w:tblGrid>{"".join(rows)}</w:tbl>'
+def _place(city, airport):
+    city = (city or "").split(",")[0]
+    return f"{city} ({airport})" if city and airport else city or airport or ""
+
+
+def _notes(text):
+    return [line.strip() for line in (text or "").splitlines() if line.strip()]
+
+
+def _gap(first, second):
+    """Minutes from one UTC timestamp to another, or None."""
+    if not first or not second:
+        return None
+    return round(
+        (datetime.fromisoformat(second) - datetime.fromisoformat(first)).total_seconds()
+        / 60
     )
 
 
-def date_label(value):
-    d = date.fromisoformat(value)
-    return f"{d:%b} {d.day}, {d.year}"
+def _item(time, text, confirmation="", details=()):
+    return {
+        "type": "item",
+        "time": time,
+        "text": text,
+        "confirmation": confirmation or "",
+        "details": list(details),
+    }
 
 
-def long_date_label(value):
-    d = date.fromisoformat(value)
-    return f"{d:%A}, {d:%B} {d.day}, {d.year}"
+def _aside(text, tone):
+    return {"type": "aside", "text": text, "tone": tone}
 
 
-def word_book(book, selected):
-    keys = {key for key, _ in SECTIONS}
-    if not selected or not set(selected) <= keys:
-        raise ValueError("Select valid trip book sections")
-    selected = set(selected)
+def _flight(e, following):
+    """The departure lines and the arrival lines of a flight."""
+    airline = re.sub(r",? (Inc|LLC|Ltd)\.?$", "", (e["carrier"] or "").strip())
+    airline = SHORT_AIRLINE.sub(r"\1", airline)
+    number = re.sub(r"^[A-Z0-9]{2} ?(?=\d+$)", "", (e["flight_number"] or "").strip())
+    flight = _join([airline, "Flight", number], " ")
+    origin = _place(e["origin_city"], e["departure_airport"])
+    target = _place(e["destination_city"], e["arrival_airport"])
+    notes = e["notes"] or ""
+    seat = re.search(r"\bSeats?:? (\d{1,3}[A-Z])\b,? ?", notes)
+    if seat:
+        notes = notes[: seat.start()] + notes[seat.end() :]
+    notes = "\n".join(
+        ", ".join(
+            p for p in re.split(r",\s*", line) if p and not BOOKING_DETAIL.match(p)
+        )
+        for line in notes.splitlines()
+    )
+    text = f"Depart {origin} on {flight}" if origin and number else e["title"]
+    text = _join(
+        [
+            text,
+            _gate(e["departure_terminal"], e["departure_gate"]),
+            seat and f"Seat {seat[1]}",
+        ],
+        "; ",
+    )
+    leave = [_item(_time(e["start"]), text, e["confirmation_number"], _notes(notes))]
+    landing = _join(
+        [
+            f"Arrive {target}" if target else f"Arrive ({e['title']})",
+            _gate(e["arrival_terminal"], e["arrival_gate"]),
+        ],
+        "; ",
+    )
+    arrive = [_item(_time(e["end"]), landing)]
+    if (e["end_day"], e["end"]) < (e["day"], e["start"]):
+        # Crossed the date line: the local arrival is "before" the departure, so
+        # keep the two together instead of listing the arrival on an earlier day.
+        arrive[0]["text"] += f" on {day_label(e['end_day'])}"
+        leave += arrive
+        arrive = []
+    elif e["end_day"] > e["day"]:
+        landed = e["end_day"]
+        if e["end_utc"] and e["start_zone"]:
+            # The date at the departure city when the flight lands.
+            landed = (
+                datetime.fromisoformat(e["end_utc"])
+                .astimezone(ZoneInfo(e["start_zone"]))
+                .date()
+                .isoformat()
+            )
+        overnight = landed > e["day"]
+        leave.append(
+            _aside(
+                (
+                    "--Overnight Flight--"
+                    if overnight
+                    else f"--Arrives {day_label(e['end_day'])}--"
+                ),
+                "blue",
+            )
+        )
+    if following and e["arrival_airport"] == following["departure_airport"] != "":
+        wait = _gap(e["end_utc"], following["start_utc"])
+        if wait is not None and 0 < wait <= 12 * 60:
+            hours, minutes = divmod(wait, 60)
+            text = _join(
+                [hours and f"{hours} hour", minutes and f"{minutes} minute"], " "
+            )
+            (arrive or leave).append(_aside(f"{text} connection.", "red"))
+    return leave, arrive
+
+
+def _line(e):
+    """Any agenda item other than a flight."""
+    title, place = e["title"], (e["location"] or "").strip()
+    role = e["reservation_role"]
+    if role:
+        hotel = re.sub(r" — check-(in|out)$", "", title)
+        if role == "checkout":
+            return _item(_time(e["start"]), f"Check out of {hotel}")
+        return _item(
+            _time(e["start"]),
+            _join([f"Check in to {hotel}", place], ", "),
+            e["confirmation_number"],
+            _notes(e["notes"]),
+        )
+    if place and place.lower() not in title.lower():
+        title += f", {place}"
+    time = _time(e["start"])
+    if e["kind"] not in {"Note", "Transit", "Transportation"}:
+        time += f"-{_time(e['end'])}"
+        if e["end_day"] != e["day"]:
+            title += f" (until {day_label(e['end_day'])})"
+    return _item(time, title, e["confirmation_number"], _notes(e["notes"]))
+
+
+def agenda_days(events):
+    """The trip book: [{"label": day, "lines": [item or aside, ...]}, ...].
+
+    Cancelled items are left out, and a flight's arrival is listed on the day it
+    lands.
+    """
+    events = [
+        {**e, "end_day": e["end_day"] or e["day"]}
+        for e in events
+        if e["status"] != "Cancelled"
+    ]
+    flights = sorted(
+        (e for e in events if e["kind"] == "Flight"),
+        key=lambda e: e["start_utc"] or f"{e['day']}T{e['start']}",
+    )
+    following = {a["id"]: b for a, b in zip(flights, flights[1:])}
+    groups = []
+    for e in events:
+        if e["kind"] == "Flight":
+            leave, arrive = _flight(e, following.get(e["id"]))
+            groups.append((e["day"], e["start"], leave))
+            if arrive:
+                groups.append((e["end_day"], e["end"], arrive))
+        else:
+            groups.append((e["day"], e["start"], [_line(e)]))
+    days = {}
+    for day, _, lines in sorted(groups, key=lambda g: g[:2]):
+        days.setdefault(day, []).extend(lines)
+    return [{"label": day_label(day), "lines": days[day]} for day in days]
+
+
+# ---- Word -------------------------------------------------------------------
+# Measurements (twentieths of a point) follow the group's own trip book.
+
+BULLET, TEXT, DETAIL = 360, 720, 1440
+COLORS = {"red": "FF0000", "blue": "006FC0"}
+
+
+def run(text, *, bold=False, color=None, font=None, size=None, fill=None):
+    props = (
+        (f'<w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}"/>' if font else "")
+        + ("<w:b/>" if bold else "")
+        + (f'<w:color w:val="{color}"/>' if color else "")
+        + (f'<w:sz w:val="{size}"/>' if size else "")
+        + (f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if fill else "")
+    )
+    return f'<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{safe_text(text)}</w:t></w:r>'
+
+
+def paragraph(runs, props=""):
+    return f"<w:p><w:pPr>{props}</w:pPr>{runs}</w:p>"
+
+
+def bullet(level):
+    return f'<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="1"/></w:numPr>'
+
+
+def word_line(line):
+    if line["type"] == "aside":
+        return [
+            paragraph(
+                run(
+                    line["text"],
+                    bold=line["tone"] == "blue",
+                    color=COLORS[line["tone"]],
+                ),
+                '<w:jc w:val="center"/>',
+            )
+        ]
+    # Wrapped lines start after the time, as in the group's trip book.
+    indent = TEXT + (1300 if "-" in line["time"] else 690)
+    text = (
+        run(line["time"] + ":", bold=True)
+        + run(" " + line["text"])
+        + (
+            run(f" (Conf # {line['confirmation']})", bold=True, color="C00000")
+            if line["confirmation"]
+            else ""
+        )
+    )
+    return [
+        paragraph(
+            text,
+            ("<w:keepNext/>" if line["details"] else "")
+            + "<w:keepLines/>"
+            + bullet(0)
+            + f'<w:tabs><w:tab w:val="left" w:pos="{TEXT}"/></w:tabs>'
+            + f'<w:ind w:left="{indent}" w:hanging="{indent - BULLET}"/>',
+        )
+    ] + [paragraph(run(d), "<w:keepLines/>" + bullet(1)) for d in line["details"]]
+
+
+def word_book(book):
+    """The agenda as a Word file. `book` has "title" and "days" (agenda_days)."""
     body = []
-
-    def heading(title):
+    for number, day in enumerate(book["days"]):
         body.append(
             paragraph(
-                title,
-                "Heading1",
-                page=bool(body),
-                color="FFFFFF",
-                fill="0F4761",
-                keep=True,
+                # Shading the text too keeps it readable in viewers that skip
+                # paragraph shading.
+                run(day["label"], bold=True, color="FFFFFF", fill="000000"),
+                '<w:keepNext/><w:shd w:val="clear" w:color="auto" w:fill="000000"/>'
+                f'<w:spacing w:before="{300 if number else 0}" w:after="240"/>',
             )
         )
-
-    dates = date_label(book["start_date"]) + " – " + date_label(book["end_date"])
-    if "cover" in selected:
-        body.append(paragraph("Trip book", "Heading2", center=True))
-        body.append(paragraph(book["title"], "Title", center=True, fill="82B2DE"))
-        body.append(paragraph(book["destination"], center=True))
-        body.append(paragraph(dates, center=True))
-        labels = [
-            label for key, label in SECTIONS if key != "cover" and key in selected
-        ]
-        if labels:
-            body.append(
-                paragraph(
-                    "Contents", "Heading1", fill="0F4761", color="FFFFFF", keep=True
-                )
-            )
-            body.extend(paragraph(f"{i}. {label}") for i, label in enumerate(labels, 1))
-    if "overview" in selected:
-        heading("Trip overview")
-        widths = [2700, 7110]
-        body.append(
-            table(
-                [
-                    table_row(row, widths)
-                    for row in [
-                        ("Trip", book["title"]),
-                        ("Destination", book["destination"]),
-                        ("Dates", dates),
-                        ("Reference", book.get("trip_reference", "")),
-                    ]
-                ],
-                widths,
-            )
+        for line in day["lines"]:
+            body.extend(word_line(line))
+    if not body:
+        body.append(paragraph(run("No agenda items.")))
+    edges = "".join(
+        f'<w:{side} w:val="{kind}" w:sz="24" w:space="24" w:color="000000"/>'
+        for side, kind in (
+            ("top", "thinThickSmallGap"),
+            ("left", "thinThickSmallGap"),
+            ("bottom", "thickThinSmallGap"),
+            ("right", "thickThinSmallGap"),
         )
-    if "agenda" in selected:
-        heading("Daily agenda")
-        widths = [3266, 3489, 3055]
-        rows = [table_row(("Time", "Activity", "Location"), widths, header=True)]
-        last = None
-        for event in book["agenda"]:
-            if event["day"] != last:
-                last = event["day"]
-                rows.append(
-                    table_row(
-                        (long_date_label(last),),
-                        widths,
-                        day=True,
-                    )
-                )
-            moment = event["kind"] == "Note"
-            timing = (
-                event["start"] if moment else f"{event['start']}–{event['end']}"
-            ) + (
-                f"\n{date_label(event['end_day'])}"
-                if event["end_day"] != event["day"]
-                else ""
-            )
-            detail = (
-                event["title"]
-                + f"\n{event['kind']}, {event['status']}"
-                + (f"\n{event['notes']}" if event.get("notes") else "")
-            )
-            rows.append(table_row((timing, detail, event.get("location", "")), widths))
-        body.append(
-            table(rows, widths) if book["agenda"] else paragraph("No agenda items.")
-        )
-    if "preparation" in selected:
-        heading("Preparation notes")
-        body.append(
-            paragraph(book.get("description") or "No preparation notes entered.")
-        )
-    section = '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1008" w:right="1170" w:bottom="720" w:left="1260" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>'
+    )
+    section = (
+        '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/>'
+        '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1400" w:right="1190" w:bottom="1300" w:left="1260" w:header="720" w:footer="860" w:gutter="0"/>'
+        f'<w:pgBorders w:offsetFrom="page">{edges}</w:pgBorders></w:sectPr>'
+    )
     document = f'{XML}<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{"".join(body)}{section}</w:body></w:document>'
-
-    def style(id, name, size, bold=False, after=120):
-        return (
-            f'<w:style w:type="paragraph" w:styleId="{id}"'
-            + (' w:default="1"' if id == "Normal" else "")
-            + f'><w:name w:val="{name}"/><w:pPr><w:spacing w:after="{after}" w:line="276" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="{size}"/>'
-            + ("<w:b/>" if bold else "")
-            + "</w:rPr></w:style>"
-        )
-
     styles = (
-        f'{XML}<w:styles xmlns:w="{W}">'
-        + style("Normal", "Normal", 24)
-        + style("Title", "Title", 30, True)
-        + style("Heading1", "heading 1", 30, True)
-        + style("Heading2", "heading 2", 24, True)
-        + style("TableText", "Table text", 22, False, 0)
-        + "</w:styles>"
+        f'{XML}<w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:styleId="Normal" w:default="1"><w:name w:val="Normal"/>'
+        '<w:pPr><w:spacing w:before="0" w:after="0" w:line="293" w:lineRule="exact"/></w:pPr>'
+        '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="24"/></w:rPr></w:style></w:styles>'
+    )
+    levels = "".join(
+        f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/>'
+        f'<w:pPr><w:ind w:left="{left}" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b w:val="0"/></w:rPr></w:lvl>'
+        for level, left in ((0, TEXT), (1, DETAIL))
+    )
+    numbering = (
+        f'{XML}<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>{levels}</w:abstractNum>'
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+    header = paragraph(
+        run(book["title"], bold=True, font="Times New Roman"), '<w:jc w:val="center"/>'
+    )
+    courier = {"font": "Courier New", "size": 20}
+    footer = paragraph(
+        run("Page | ", **courier)
+        + '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+        + run("1", **courier)
+        + '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+        '<w:jc w:val="right"/>',
     )
     types = (
         f'{XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
@@ -210,6 +348,7 @@ def word_book(book, selected):
             for part, kind in [
                 ("document", "document.main"),
                 ("styles", "styles"),
+                ("numbering", "numbering"),
                 ("header1", "header"),
                 ("footer1", "footer"),
             ]
@@ -225,6 +364,7 @@ def word_book(book, selected):
                 (1, "styles", "styles"),
                 (2, "header", "header1"),
                 (3, "footer", "footer1"),
+                (4, "numbering", "numbering"),
             ]
         )
         + "</Relationships>"
@@ -236,9 +376,10 @@ def word_book(book, selected):
             "_rels/.rels": rels,
             "word/document.xml": document,
             "word/styles.xml": styles,
+            "word/numbering.xml": numbering,
             "word/_rels/document.xml.rels": word_rels,
-            "word/header1.xml": f'{XML}<w:hdr xmlns:w="{W}">{paragraph("HOKU  "+book.get("trip_reference",""))}</w:hdr>',
-            "word/footer1.xml": f'{XML}<w:ftr xmlns:w="{W}">{paragraph(book["title"])}</w:ftr>',
+            "word/header1.xml": f'{XML}<w:hdr xmlns:w="{W}">{header}</w:hdr>',
+            "word/footer1.xml": f'{XML}<w:ftr xmlns:w="{W}">{footer}</w:ftr>',
         }.items():
             z.writestr(path, content)
     return result.getvalue()

@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit
 import ai
 import itinerary
 import intake
@@ -625,7 +625,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(401, {"error": "Sign in required"})
                 tid = int(book_route[1])
                 record = db.execute(
-                    """SELECT t.id,t.trip_reference,t.title,t.destination,t.start_date,t.end_date,t.description
+                    """SELECT t.id,t.trip_reference,t.title
                     FROM trips t WHERE t.id=? AND t.deleted_at IS NULL""",
                     (tid,),
                 ).fetchone()
@@ -633,30 +633,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(
                         404, {"error": "Trip book is unavailable for this record"}
                     )
-                agenda = [
-                    dict(r)
-                    for r in db.execute(
-                        """SELECT day,start,end,COALESCE(NULLIF(end_day,''),day) AS end_day,title,kind,location,notes,status
-                    FROM events WHERE trip_id=? AND deleted_at IS NULL ORDER BY day,start,id""",
-                        (tid,),
-                    )
-                ]
-                book = {**dict(record), "agenda": agenda}
+                events = db.execute(
+                    """SELECT e.*,
+                    o.name AS origin_city,d.name AS destination_city FROM events e
+                    LEFT JOIN destinations o ON o.id=e.origin_id
+                    LEFT JOIN destinations d ON d.id=e.destination_id
+                    WHERE e.trip_id=? AND e.deleted_at IS NULL ORDER BY e.day,e.start,e.id""",
+                    (tid,),
+                )
+                book = {
+                    **dict(record),
+                    "days": book_export.agenda_days([dict(e) for e in events]),
+                }
                 if book_route[2]:
-                    selected = (
-                        parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                        .get(
-                            "sections", [",".join(k for k, _ in book_export.SECTIONS)]
-                        )[0]
-                        .split(",")
-                    )
-                    try:
-                        content = book_export.word_book(book, selected)
-                    except ValueError as e:
-                        return self.send(400, {"error": str(e)})
                     return self.send(
                         200,
-                        content,
+                        book_export.word_book(book),
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         f'attachment; filename="hoku-trip-book-{record["trip_reference"]}.docx"',
                     )

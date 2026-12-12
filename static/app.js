@@ -1407,6 +1407,8 @@ function tripAssistant(t) {
   };
   input.focus();
 }
+// The trip book is the agenda on US Letter sheets. The lines come ready-made from
+// the server, which also writes them to the Word file.
 async function demoBook(t, onBack = null) {
   let book;
   try {
@@ -1415,64 +1417,62 @@ async function demoBook(t, onBack = null) {
     $("#notice").textContent = e.message;
     return;
   }
-  rememberView("book", t.id, null, !!onBack);
-  const sections = [
-    ["cover", "Cover page"],
-    ["overview", "Trip overview"],
-    ["agenda", "Daily agenda"],
-    ["preparation", "Preparation notes"],
-  ];
-  const days = new Map();
-  for (const event of book.agenda) {
-    if (!days.has(event.day)) days.set(event.day, []);
-    days.get(event.day).push(event);
+  if (!book.days) {
+    $("#notice").textContent = "Restart Hoku to open the new trip book.";
+    return;
   }
-  const heading = () =>
-    `<header class="book-running-head"><span>HOKU</span><span>${esc(book.trip_reference || "")}</span></header>`;
-  const foot = () =>
-    `<footer class="book-running-foot">${esc(book.title)}</footer>`;
-  const overview = `<table class="book-agenda"><tbody><tr><th scope="row">Trip</th><td>${esc(book.title)}</td></tr><tr><th scope="row">Destination</th><td>${esc(book.destination)}</td></tr><tr><th scope="row">Dates</th><td>${esc(formatTripDates(book))}</td></tr><tr><th scope="row">Reference</th><td>${esc(book.trip_reference || "")}</td></tr></tbody></table>`;
-  const dayRows = [...days]
-    .map(
-      ([day, events]) =>
-        `<tbody><tr class="book-day"><th colspan="3" scope="rowgroup">${esc(dayLabel(day))}</th></tr>${events.map((e) => `<tr><td>${esc(e.start)}–${esc(e.end)}${e.end_day !== e.day ? `<br><small>${esc(displayDate(e.end_day))}</small>` : ""}</td><td><strong>${esc(e.title)}</strong><br><small>${esc(e.kind)} · ${esc(e.status)}</small>${e.notes ? `<div class="book-event-notes">${esc(e.notes)}</div>` : ""}</td><td>${esc(e.location || "")}</td></tr>`).join("")}</tbody>`,
-    )
-    .join("");
-  screen.innerHTML = `<div class="book-controls"><button id="book-back">Back to trip</button><h1>Trip book preview</h1><div class="view-actions">${sections.map(([key, label]) => `<label class="attestation"><input type="checkbox" data-book-section="${key}" checked>${esc(label)}</label>`).join("")}<button id="book-print" class="primary">Print / Save PDF</button><button id="book-word">Export Word</button></div></div><div class="book-preview">
-  <section data-book-page="cover" class="book-page book-cover">${heading()}<div class="book-cover-body"><span class="eyebrow">Trip book</span><h1>${esc(book.title)}</h1><p class="book-subtitle">${esc(book.destination)}</p><p class="book-cover-date">${esc(formatTripDates(book))}</p><div class="book-contents"><h2>Contents</h2><ol id="book-contents"></ol></div></div>${foot()}</section>
-  <section data-book-page="overview" class="book-page">${heading()}<h2>Trip overview</h2>${overview}${foot()}</section>
-  <section data-book-page="agenda" class="book-page">${heading()}<h2>Daily agenda</h2>${days.size ? `<table class="book-agenda"><thead><tr><th scope="col">Time</th><th scope="col">Activity</th><th scope="col">Location</th></tr></thead>${dayRows}</table>` : "<p>No agenda items.</p>"}${foot()}</section>
-  <section data-book-page="preparation" class="book-page">${heading()}<h2>Preparation notes</h2><p class="book-event-notes">${esc(book.description || "No preparation notes entered.")}</p>${foot()}</section>
-  </div>`;
-  const refresh = () => {
-    const selected = [
-      ...screen.querySelectorAll("[data-book-section]:checked"),
-    ].map((c) => c.dataset.bookSection);
-    screen
-      .querySelectorAll("[data-book-page]")
-      .forEach((p) => (p.hidden = !selected.includes(p.dataset.bookPage)));
-    $("#book-contents").innerHTML = sections
-      .filter(([key]) => key !== "cover" && selected.includes(key))
-      .map(([, label]) => `<li>${esc(label)}</li>`)
-      .join("");
-    $("#book-print").disabled = !selected.length;
-    $("#book-word").disabled = !selected.length;
+  rememberView("book", t.id, null, !!onBack);
+  const rows = book.days.flatMap((day) => [
+    `<h2 class="book-day">${esc(day.label)}</h2>`,
+    ...day.lines.flatMap((line) =>
+      line.type === "aside"
+        ? [
+            `<p class="book-aside ${line.tone === "blue" ? "blue" : "red"}">${esc(line.text)}</p>`,
+          ]
+        : [
+            `<div class="book-item"><strong>${esc(line.time)}:</strong><span>${esc(line.text)}${line.confirmation ? ` <b>(Conf # ${copyNumber(line.confirmation)})</b>` : ""}</span></div>`,
+            ...line.details.map(
+              (d) => `<div class="book-detail">${esc(d)}</div>`,
+            ),
+          ],
+    ),
+  ]);
+  screen.innerHTML = `<div class="book-controls"><button id="book-back">${onBack ? "Back to dashboard" : "Back to trip"}</button><h1>Trip book</h1><div class="view-actions"><button id="book-print" class="primary">Print / Save PDF</button><button id="book-word">Export Word</button></div></div><div class="book-preview"></div>`;
+  const preview = screen.querySelector(".book-preview");
+  const addPage = () => {
+    preview.insertAdjacentHTML(
+      "beforeend",
+      `<section class="book-page"><div class="book-title">${esc(book.title)}</div><div class="book-body"></div><div class="book-number">Page | ${preview.children.length + 1}</div></section>`,
+    );
+    return preview.lastElementChild.querySelector(".book-body");
   };
-  if (onBack) $("#book-back").textContent = "Back to dashboard";
+  let body = addPage();
+  for (const row of rows.length ? rows : ["<p>No agenda items.</p>"]) {
+    body.insertAdjacentHTML("beforeend", row);
+    if (
+      body.scrollHeight <= body.clientHeight + 1 ||
+      body.children.length === 1
+    )
+      continue;
+    // Start a new sheet, taking along a day heading left at the bottom.
+    const moved = [body.lastElementChild];
+    if (
+      moved[0].previousElementSibling.matches(".book-day") &&
+      body.children.length > 2
+    )
+      moved.unshift(moved[0].previousElementSibling);
+    body = addPage();
+    body.append(...moved);
+  }
+  fitBook();
   $("#book-back").onclick = onBack || (() => trip(t.id));
   $("#book-print").onclick = () => window.print();
   $("#book-word").onclick = async () => {
     const button = $("#book-word");
     button.disabled = true;
     try {
-      const selected = [
-        ...screen.querySelectorAll("[data-book-section]:checked"),
-      ].map((c) => c.dataset.bookSection);
       const response = await fetch(
-        "/api/trips/" +
-          book.id +
-          "/personal-book.docx?sections=" +
-          encodeURIComponent(selected.join(",")),
+        "/api/trips/" + book.id + "/personal-book.docx",
       );
       if (!response.ok)
         throw Error((await response.json()).error || "Word export failed");
@@ -1487,14 +1487,18 @@ async function demoBook(t, onBack = null) {
     } catch (e) {
       $("#notice").textContent = e.message;
     } finally {
-      refresh();
+      button.disabled = false;
     }
   };
-  screen
-    .querySelectorAll("[data-book-section]")
-    .forEach((c) => (c.onchange = refresh));
-  refresh();
 }
+// Shrink the Letter sheets to fit a narrow screen; printing ignores this.
+function fitBook() {
+  const preview = document.querySelector(".book-preview");
+  if (!preview) return;
+  const scale = Math.min(1, preview.clientWidth / 816);
+  for (const page of preview.children) page.style.zoom = scale;
+}
+window.addEventListener("resize", fitBook);
 async function dashboardCalendar() {
   if (!demoSession?.user || demoScope !== "mine") return;
   let records;

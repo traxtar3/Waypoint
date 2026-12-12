@@ -1389,39 +1389,6 @@ body.light .danger {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
-.book-controls {
-  margin-bottom: 20px;
-}
-.book-controls .view-actions {
-  flex-wrap: wrap;
-}
-.book-preview {
-  max-width: 760px;
-  margin: auto;
-}
-.book-page {
-  background: #fff;
-  color: #14253a;
-  padding: 40px;
-  margin: 16px 0;
-  min-height: 320px;
-  border: 1px solid #c5cbd4;
-  box-shadow: 0 4px 12px #0002;
-}
-.book-page h1 {
-  font-size: 34px;
-  line-height: 1.2;
-}
-.book-page h2 {
-  border-bottom: 2px solid #0b7a8b;
-  padding-bottom: 8px;
-}
-.book-page .eyebrow {
-  color: #0b7a8b;
-}
-.book-page[hidden] {
-  display: none !important;
-}
 #reference-results {
   display: grid;
   gap: 8px;
@@ -1431,22 +1398,6 @@ body.light .danger {
   margin-top: 8px;
 }
 @media print {
-  .book-controls {
-    display: none !important;
-  }
-  .book-preview {
-    max-width: none;
-  }
-  .book-page {
-    padding: 18px 0;
-    border: 0;
-    box-shadow: none;
-    page-break-after: always;
-    min-height: 0;
-  }
-  .book-page:last-child {
-    page-break-after: auto;
-  }
   .demo-access-controls {
     display: none !important;
   }
@@ -2562,319 +2513,6 @@ body.light .event-status-toggle.cancelled {
     color: var(--text);
   }
 }
-
-/* Printable fictional book: paper-oriented typography, independent of app theme. */
-.book-preview {
-  max-width: 816px;
-}
-.book-preview .book-page {
-  color: #213044;
-  background: #fff;
-  position: relative;
-  box-sizing: border-box;
-  padding: 38px 44px;
-  min-height: 620px;
-  font:
-    14px/1.5 Arial,
-    sans-serif;
-}
-.book-preview .book-running-head,
-.book-preview .book-running-foot {
-  display: flex;
-  justify-content: space-between;
-  background: transparent;
-  color: #526175;
-  letter-spacing: 0.1em;
-  font:
-    600 10px/1.4 Arial,
-    sans-serif;
-  padding: 9px 0;
-  border: 0;
-  border-bottom: 1px solid #cbd4e0;
-}
-.book-preview .book-running-foot {
-  margin-top: 32px;
-  border-top: 1px solid #cbd4e0;
-  border-bottom: 0;
-}
-.book-preview .book-page h2 {
-  font-size: 22px;
-  border-bottom: 2px solid #285cb8;
-  padding-bottom: 8px;
-  margin: 24px 0 15px;
-}
-.book-preview .book-page h3 {
-  font-size: 15px;
-}
-.book-preview .book-cover {
-  min-height: 760px;
-  display: flex;
-  flex-direction: column;
-}
-.book-cover-body {
-  flex: 1;
-  padding-top: 65px;
-}
-.book-preview .book-cover h1 {
-  font-size: 36px;
-  line-height: 1.14;
-  max-width: 520px;
-  margin: 12px 0;
-}
-.book-preview .book-cover .eyebrow {
-  color: #285cb8;
-  font-size: 12px;
-}
-.book-subtitle {
-  color: #526175;
-  font-size: 17px;
-}
-.book-cover-date {
-  font-size: 15px;
-  font-weight: 600;
-}
-.book-contents {
-  margin-top: 44px;
-}
-.book-contents ol,
-.book-reference-list {
-  padding-left: 24px;
-  line-height: 2;
-}
-.book-agenda {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  table-layout: fixed;
-}
-.book-agenda th,
-.book-agenda td {
-  padding: 10px 9px;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid #d9e0e9;
-  overflow-wrap: anywhere;
-}
-.book-agenda thead th {
-  background: #285cb8;
-  color: #fff;
-  font-weight: 700;
-}
-.book-agenda thead th:first-child {
-  width: 25%;
-}
-.book-agenda thead th:last-child {
-  width: 35%;
-}
-.book-agenda .book-day th {
-  background: #edf2fa;
-  color: #244e92;
-  font-weight: 700;
-  padding: 8px 9px;
-}
-.book-note {
-  border: 1px solid #d9e0e9;
-  border-left: 3px solid #285cb8;
-  padding: 12px 14px;
-  background: #f6f8fc;
-}
-.book-note h3 {
-  margin: 0 0 4px;
-}
-.book-note p {
-  margin: 0;
-}
-.book-controls .view-actions {
-  align-items: center;
-  gap: 12px;
-}
-.book-controls .attestation {
-  align-items: center;
-  gap: 5px;
-}
-.book-controls input {
-  width: auto;
-}
-@media screen and (max-width: 600px) {
-  .book-preview .book-page {
-    padding: 22px 18px;
-    min-height: 440px;
-  }
-  .book-preview .book-cover {
-    min-height: 570px;
-  }
-  .book-cover-body {
-    padding-top: 35px;
-  }
-  .book-preview .book-cover h1 {
-    font-size: 28px;
-  }
-  .book-agenda th,
-  .book-agenda td {
-    padding: 7px 5px;
-    font-size: 11px;
-  }
-}
-@media print {
-  .book-preview .book-page {
-    padding: 0;
-    min-height: 0;
-    border: 0;
-    box-shadow: none;
-    page-break-after: auto;
-    break-after: auto;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-  .book-preview .book-page:not([hidden]) ~ .book-page:not([hidden]) {
-    break-before: page;
-    page-break-before: always;
-  }
-  .book-preview .book-running-head,
-  .book-preview .book-running-foot {
-    display: flex !important;
-  }
-  .book-preview .book-cover {
-    min-height: 8.8in;
-  }
-  .book-preview .book-agenda tr,
-  .book-note {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-  .book-agenda thead {
-    display: table-header-group;
-  }
-  .book-preview .book-page[hidden] {
-    display: none !important;
-  }
-}
-
-/* US Letter portrait for the book only; other print views retain their layout. */
-@media screen {
-  .book-preview {
-    width: 100%;
-    max-width: 8.5in;
-  }
-  .book-preview .book-page,
-  .book-preview .book-cover {
-    width: 100%;
-    min-height: 0;
-    aspect-ratio: 8.5 / 11;
-  }
-  .book-preview .book-page {
-    overflow-wrap: anywhere;
-  }
-}
-@page hoku-letter {
-  size: letter portrait;
-  margin: 0.6in;
-}
-@media print {
-  .book-preview .book-page {
-    page: hoku-letter;
-    aspect-ratio: auto;
-    width: auto;
-    min-height: 0;
-  }
-  .book-preview .book-cover {
-    min-height: 9.4in;
-  }
-  .book-preview .book-page:not([hidden]) ~ .book-page:not([hidden]) {
-    break-before: page;
-    page-break-before: always;
-  }
-}
-
-/* Trip overview reference: typography, paper geometry and table treatment only. */
-.book-preview .book-page {
-  color: #111;
-  font:
-    12pt/1.15 Arial,
-    sans-serif;
-}
-.book-preview .book-page h2 {
-  font:
-    700 15pt/1.15 Arial,
-    sans-serif;
-  background: #0f4761;
-  color: #fff;
-  border: 0;
-  padding: 8pt 10pt;
-  margin: 18pt 0 10pt;
-}
-.book-preview .book-page h3 {
-  font-size: 12pt;
-}
-.book-preview .book-cover h1 {
-  font-size: 15pt;
-  text-align: center;
-  max-width: none;
-  line-height: 1.15;
-  border: 1.5pt solid #0f4761;
-  background: #82b2de;
-  padding: 12pt;
-  margin: 12pt 0;
-}
-.book-preview .book-cover .eyebrow {
-  color: #0f4761;
-}
-.book-preview .book-subtitle,
-.book-preview .book-cover-date {
-  font-size: 12pt;
-  text-align: center;
-}
-.book-preview .book-agenda {
-  font:
-    12pt/1.15 Arial,
-    sans-serif;
-}
-.book-preview .book-agenda th,
-.book-preview .book-agenda td {
-  padding: 5pt 6pt;
-  border-bottom: 1px solid #b6b6b6;
-}
-.book-preview .book-agenda thead th {
-  background: #404040;
-  color: white;
-}
-.book-preview .book-agenda thead th:first-child {
-  width: 33.3%;
-}
-.book-preview .book-agenda thead th:last-child {
-  width: 31.1%;
-}
-.book-preview .book-agenda .book-day th {
-  background: #808080;
-  color: white;
-  padding: 5pt 6pt;
-}
-.book-preview .book-note {
-  border: 1px solid #0f4761;
-  border-left: 3px solid #0f4761;
-  background: #f2f5f8;
-}
-@media screen and (min-width: 601px) {
-  .book-preview .book-page {
-    padding: 0.7in 0.8125in 0.5in 0.875in;
-  }
-}
-@page hoku-letter {
-  size: letter portrait;
-  margin: 0.7in 0.8125in 0.5in 0.875in;
-}
-@media screen and (max-width: 600px) {
-  .book-preview .book-page {
-    font-size: 11pt;
-  }
-  .book-preview .book-agenda {
-    font-size: 10pt;
-  }
-  .book-preview .book-agenda th,
-  .book-preview .book-agenda td {
-    padding: 4pt;
-  }
-}
 .dashboard-calendar-dialog {
   width: min(960px, 95vw);
   max-height: 90vh;
@@ -3137,86 +2775,6 @@ body.light .event-status-toggle.cancelled {
     margin: 2px;
   }
 }
-
-/* Paper layout must not inherit the application's navigation header/footer geometry. */
-.book-preview .book-running-head,
-.book-preview .book-running-foot {
-  position: static;
-  min-height: 0;
-  width: 100%;
-  box-sizing: border-box;
-  align-items: center;
-  gap: 8px;
-  letter-spacing: 0.07em;
-}
-.book-preview .book-cover-body {
-  padding-top: 48px;
-}
-.book-preview .book-agenda th,
-.book-preview .book-agenda td {
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-.book-preview .book-agenda .book-day th {
-  break-after: avoid;
-  page-break-after: avoid;
-}
-.book-preview .book-page h2,
-.book-preview .book-page h3 {
-  break-after: avoid;
-  page-break-after: avoid;
-}
-.book-preview .book-event-notes {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 11pt;
-  line-height: 1.3;
-  margin-top: 4px;
-}
-.book-preview .book-agenda td small {
-  font-size: 10pt;
-  color: #444;
-}
-.book-preview .book-agenda th[scope="row"] {
-  width: 28%;
-  text-align: left;
-  background: #f2f5f8;
-  color: #111;
-}
-@media print {
-  .book-preview {
-    max-width: none !important;
-    width: 100%;
-    margin: 0;
-  }
-  .book-preview .book-page {
-    margin: 0 !important;
-    padding: 0 !important;
-    min-height: 0;
-    overflow: visible;
-    box-sizing: border-box;
-  }
-  .book-preview .book-cover {
-    min-height: 0;
-  }
-  .book-preview .book-running-head,
-  .book-preview .book-running-foot {
-    position: static !important;
-  }
-  .book-preview .book-agenda thead {
-    display: table-header-group;
-  }
-  .book-preview .book-agenda tbody {
-    display: table-row-group;
-  }
-  .book-preview .book-agenda tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-  .book-preview .book-page[hidden] {
-    display: none !important;
-  }
-}
 .trip-owner {
   display: block;
   font-size: 12px;
@@ -3422,4 +2980,152 @@ body.file-drag::after {
 }
 .flight-live p {
   margin: 4px 0;
+}
+
+/* Trip book: US Letter sheets laid out like the group's own trip book. Each
+   .book-page is one printed sheet, independent of the app theme. */
+.book-controls {
+  margin-bottom: 20px;
+}
+.book-preview {
+  overflow: hidden;
+}
+.book-page {
+  position: relative;
+  box-sizing: border-box;
+  width: 8.5in;
+  height: 11in;
+  margin: 0 auto 20px;
+  color: #000;
+  background: #fff;
+  box-shadow: 0 4px 12px #0003;
+  font:
+    12pt/14.6pt Arial,
+    sans-serif;
+}
+/* Thin outer line, thick inner line. */
+.book-page::before,
+.book-page::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.book-page::before {
+  inset: 0.33in;
+  border: 1.5px solid #000;
+}
+.book-page::after {
+  inset: calc(0.33in + 4px);
+  border: 3px solid #000;
+}
+.book-title {
+  position: absolute;
+  top: 0.5in;
+  left: 0.7in;
+  right: 0.7in;
+  text-align: center;
+  font:
+    700 12pt/1.2 "Times New Roman",
+    Times,
+    serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.book-number {
+  position: absolute;
+  right: 0.83in;
+  bottom: 0.55in;
+  font:
+    10pt/1.2 "Courier New",
+    Courier,
+    monospace;
+}
+.book-body {
+  position: absolute;
+  inset: 0.97in 0.83in 0.85in 0.875in;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.book-body > * {
+  margin: 0;
+}
+.book-body .book-day {
+  margin: 15pt 0 12pt;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  background: #000;
+  font: inherit;
+  font-weight: 700;
+}
+.book-body .book-day:first-child {
+  margin-top: 0;
+}
+.book-item,
+.book-detail {
+  position: relative;
+}
+.book-item {
+  display: flex;
+  gap: 0.28em;
+  padding-left: 0.5in;
+}
+.book-item::before,
+.book-detail::before {
+  content: "•";
+  position: absolute;
+  left: 0.25in;
+}
+.book-item strong {
+  flex: none;
+}
+.book-item span {
+  min-width: 0;
+}
+.book-item b {
+  color: #c00000;
+}
+.book-detail {
+  padding-left: 1in;
+}
+.book-detail::before {
+  left: 0.75in;
+}
+.book-aside {
+  text-align: center;
+}
+.book-aside.blue {
+  color: #006fc0;
+  font-weight: 700;
+}
+.book-aside.red {
+  color: #f00;
+}
+@page hoku-letter {
+  size: letter portrait;
+  margin: 0;
+}
+@media print {
+  .book-controls {
+    display: none !important;
+  }
+  .book-preview {
+    overflow: visible;
+  }
+  .book-page {
+    page: hoku-letter;
+    zoom: 1 !important;
+    /* A hair under 11in so rounding never spills onto a blank sheet. */
+    height: 10.98in;
+    margin: 0;
+    box-shadow: none;
+    break-inside: avoid;
+    break-after: page;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .book-page:last-child {
+    break-after: auto;
+  }
 }

@@ -79,7 +79,7 @@ Private terms are each line of `.private-terms`, a file that is not tracked and 
 - **Calendar:** a month view of the trips you own or are traveling on.
 - **Documents:** drag files anywhere onto an open trip, or use + Add document, (TXT, MD, EML, PDF, PNG, JPEG, WEBP) or paste text. Originals are kept. In the background the local AI reads each one (images and scanned PDFs with a vision model), gives it a title, type and summary, and adds the dated flights, hotel stays and activities that check out against the trip (dates, cities and time zones, not already there). The document card lists what was added (with Undo), what wasn't and why (with "Add by hand"), and plans mentioned without a date. Files attached to an agenda item are read as background only.
 - **Trip assistant:** ask about a trip, or ask for help preparing ("Help me prepare for my meeting with the mayor"). The local AI uses the trip's agenda, hotel stays, travelers and documents (favoring files attached to the item you ask about), keeps general knowledge in a separate labeled section, and links to the items it used. It only reads; it never changes the trip.
-- **Trip book:** printable PDF preview and Word export with selectable sections, for any trip you can open.
+- **Trip book:** the day-by-day agenda on bordered US Letter pages, to print, save as PDF or export to Word, for any trip you can open. Cancelled items are left out.
 
 Known gaps (being worked on): no real portal sign-in yet (a development account chooser stands in) and scanned PDFs are read only when their pages are JPEG or plain RGB/gray images (other encodings need an imaging library). Flight lookup needs a FlightAware AeroAPI key. See `docs/HANDOFF.md`.
 
@@ -95,7 +95,7 @@ Known gaps (being worked on): no real portal sign-in yet (a development account 
 | `doc_reader.py` | Reads a document with the model: summary and agenda items; checks items against the trip, adds them, undo |
 | `doc_worker.py` | Background queue that processes uploaded documents one at a time |
 | `assistant.py` | Trip assistant: builds the trip context, asks the model, checks citations |
-| `book_export.py` | Word (.docx) trip-book export |
+| `book_export.py` | Trip-book agenda lines (shared by the preview and Word) and the Word (.docx) export |
 | `location_reference.py` | Offline city catalog (names and time zones) |
 | `address_search.py` | Live address and place search (Photon, OpenStreetMap data) |
 | `sample_data.py` | Sample documents for the sample trip in a brand-new development database |

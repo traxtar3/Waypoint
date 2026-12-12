@@ -61,12 +61,17 @@ class AccessDemoTest(unittest.TestCase):
             code, data = request(book, owner)
             self.assertEqual(code, 200)
             self.assertEqual(data["title"], "Community arts conference")
-            self.assertEqual(len(data["agenda"]), 4)
+            self.assertEqual(
+                sum(
+                    line["type"] == "item" for d in data["days"] for line in d["lines"]
+                ),
+                4,
+            )
             self.assertNotIn("documents", data)
             for token in (editor, reader, admin):
                 self.assertEqual(request(book, token)[0], 200)
             self.assertEqual(request(book, outsider)[0], 404)
-            word = book + ".docx?sections=cover,agenda"
+            word = book + ".docx"
             code, content = request(word, owner)
             self.assertEqual(code, 200)
             with ZipFile(io.BytesIO(content)) as z:
@@ -78,13 +83,13 @@ class AccessDemoTest(unittest.TestCase):
                     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
                 }
                 text = " ".join(n.text or "" for n in document.findall(".//w:t", ns))
-                self.assertIn("Daily agenda", text)
-                self.assertIn("Community arts conference", text)
+                self.assertIn("Wednesday, 10 February 2027", text)
+                header = z.read("word/header1.xml").decode()
+                self.assertIn("Community arts conference", header)
                 self.assertNotIn("Trip overview", text)
-                self.assertEqual(len(document.findall(".//w:tbl", ns)), 1)
+                self.assertNotIn("Preparation notes", text)
             self.assertEqual(request(word, reader)[0], 200)
             self.assertEqual(request(word, outsider)[0], 404)
-            self.assertEqual(request(book + ".docx?sections=invalid", owner)[0], 400)
             with app.connect() as db:
                 trip_row = db.execute("SELECT * FROM trips WHERE id=1").fetchone()
                 app.change_trip_lifecycle(db, trip_row, {"action": "delete"})
