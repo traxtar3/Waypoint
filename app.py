@@ -26,10 +26,18 @@ from hoku_env import env
 
 ROOT = Path(__file__).resolve().parent
 ACCESS_DEMO = env("ACCESS_DEMO", "1" if __name__ == "__main__" else "0") == "1"
+
+
+def _db_file(name, old_name):
+    """instance/<name>, or the pre-rename instance/<old_name> if only that exists."""
+    new, old = ROOT / "instance" / name, ROOT / "instance" / old_name
+    return old if old.exists() and not new.exists() else new
+
+
 DB = (
-    ROOT / "instance" / "access-demo.db"
+    _db_file("hoku.db", "access-demo.db")
     if ACCESS_DEMO
-    else Path(env("DB", ROOT / "instance" / "waypoint.db"))
+    else Path(env("DB", _db_file("hoku-legacy.db", "waypoint.db")))
 )
 STATIC = ROOT / "static"
 TYPES = {

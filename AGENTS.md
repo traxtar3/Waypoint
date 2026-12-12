@@ -6,7 +6,7 @@ Hoku (formerly Waypoint) is a trip-planning app for a group of friends. It runs 
 
 ## Environment
 
-- The installation on port 8790 (`instance/access-demo.db`) is the single interactive development environment. It currently holds test data. Do not create a second interactive app, demo workspace or live database.
+- The installation on port 8790 (`instance/hoku.db`, or the pre-rename `instance/access-demo.db` until it is renamed) is the single interactive development environment. It currently holds test data. Do not create a second interactive app, demo workspace or live database.
 - Automated tests use temporary databases. Never run seed or fixture scripts against the interactive database unless the user asks.
 - Do not add sample trips or accounts to the interactive database unless the user asks.
 - Never commit databases, uploaded documents, API keys, tokens or `.env` files. `.gitignore` already excludes them.
@@ -30,4 +30,4 @@ Hoku (formerly Waypoint) is a trip-planning app for a group of friends. It runs 
 - Once a task is approved and in scope, carry it through: implement, run the tests, check the UI, and report the results honestly.
 - Keep code formatted: Python with `black`, and `static/` with `prettier` (see `README.md`). Formatting-only changes go in their own commit.
 - Update `docs/HANDOFF.md` when behavior or decisions change. Record requirements separately from implementation status, and only mark something done once it has been verified.
-- GitHub: `traxtar3/Waypoint` (private; the repository keeps its old name for now), branch `main`. Commit or push only when the user asks. Include these `.md` files when publishing.
+- GitHub: `traxtar3/Hoku` (private; renamed from `traxtar3/Waypoint` on 2026-12-11, and GitHub redirects the old name), branch `main`. Commit or push only when the user asks. Include these `.md` files when publishing.

@@ -1,6 +1,6 @@
 # Hoku
 
-(Formerly Waypoint. The repository and folder keep the old name for now.)
+(Formerly Waypoint.)
 
 A shared trip planner for a group of friends: trips, multi-city itineraries, flights and hotels, documents, and printable trip books. It is meant to run behind the group's own secure portal (Cloudflare Access), where each person signs in with their email address.
 
@@ -11,12 +11,12 @@ A shared trip planner for a group of friends: trips, multi-city itineraries, fli
 Requires Python 3.10+ and a modern browser.
 
 ```sh
-cd Waypoint
+cd Hoku
 python3 -m pip install --target .deps -r requirements.txt   # optional: PDF text extraction (pypdf)
 python3 app.py
 ```
 
-Open http://127.0.0.1:8790. The server listens on loopback only, and data lives in `instance/access-demo.db`. Restart the server after changing Python code; changes under `static/` take effect on page reload.
+Open http://127.0.0.1:8790. The server listens on loopback only, and data lives in `instance/hoku.db` (an existing `instance/access-demo.db` from before the rename is still used until it is renamed). Restart the server after changing Python code; changes under `static/` take effect on page reload.
 
 | Variable | Purpose | Default |
 |---|---|---|
@@ -34,7 +34,7 @@ Open http://127.0.0.1:8790. The server listens on loopback only, and data lives 
 
 Settings named `WAYPOINT_*` from before the rename still work.
 
-Administrators can change all of the AI settings in the app (dashboard → **AI settings**); saved settings override the environment variables. Each AI task can use the default model, a specific installed model, or **Auto**. Auto sends the router name if one is set, so a model-routing service on the host can choose; otherwise Waypoint picks the largest installed model that can do the task. Without a reachable model service, the app still works and AI features say the model is unavailable.
+Administrators can change all of the AI settings in the app (dashboard → **AI settings**); saved settings override the environment variables. Each AI task can use the default model, a specific installed model, or **Auto**. Auto sends the router name if one is set, so a model-routing service on the host can choose; otherwise Hoku picks the largest installed model that can do the task. Without a reachable model service, the app still works and AI features say the model is unavailable.
 
 City autocomplete uses the GeoNames `cities500` catalog when it's downloaded into `reference-data/` (with `admin1CodesASCII.txt` and `countryInfo.txt`). GeoNames data is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
