@@ -2367,11 +2367,6 @@ const fixed = (e) =>
   (e.status === "Confirmed" && ["Flight", "Lodging"].includes(e.kind));
 const cityName = (id, t = active) =>
   (t?.destinations || []).find((d) => d.id === Number(id))?.name || "";
-function routeLabel(e) {
-  const a = cityName(e.origin_id),
-    b = cityName(e.destination_id);
-  return a && b && a !== b ? `${a} / ${b}` : a || b || "";
-}
 // Only a move between cities is worth showing on a tile; the day's city isn't.
 function travelRoute(e) {
   const src = e._source || e,
@@ -2473,7 +2468,7 @@ function renderAgendaList(t, days, filtered) {
           ? `<section class="day"><h3>${esc(dayLabel(day))}</h3>${items
               .map(
                 (e) =>
-                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) || e.status === "Confirmed" ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}${overlapTag(e, t.events)}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : travelRoute(e) ? `<small>${esc(travelRoute(e))}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: <strong>${esc(e.confirmation_number)}</strong></small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
+                  `<div class="event event-${esc(e.kind.toLowerCase())} ${e.status === "Cancelled" ? "cancelled" : ""}"><time>${esc(e.shownTime || e.start)}${e.projection || isMoment(e) ? "" : `<br>${esc(e.end)}`}</time><div><div class="event-tags"><span class="kind">${esc(e.kind)}</span>${isMoment(e) || e.status === "Confirmed" ? "" : `<span class="event-status ${e.status === "Tentative" ? "tentative" : ""}">${esc(e.status)}</span>`}${overlapTag(e, t.events)}</div><button class="event-title-link" data-event="${e.id}">${esc(e.kind === "Flight" ? (e._source || e).title : e.title)}</button>${e.kind === "Flight" ? `<div class="agenda-flight-preview flight-card">${flightRoute(e._source || e)}</div><small class="flight-human agenda-flight-print">${esc(legDetails(e._source || e))}</small>` : travelRoute(e) ? `<small>${esc(travelRoute(e))}</small>` : ""}${e.confirmation_number ? `<small class="event-notes">Confirmation: ${copyNumber(e.confirmation_number)}</small>` : ""}${e.notes ? `<small class="event-notes">${esc(e.notes)}</small>` : ""}${(
                     t.documents || []
                   )
                     .filter(
@@ -2497,9 +2492,57 @@ function renderAgendaList(t, days, filtered) {
       .join("") || '<p class="muted">No matching agenda items.</p>'
   );
 }
+// A confirmation number that copies itself when clicked. It looks like plain
+// text on purpose: no underline, color or button.
+function copyNumber(value) {
+  return `<strong class="copy-number" data-copy="${esc(value)}" role="button" tabindex="0" title="Click to copy">${esc(value)}</strong>`;
+}
+async function copyText(text, near) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Browsers only offer the clipboard above on secure (https) pages.
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.readOnly = true;
+    box.className = "copy-fallback";
+    (near.closest("dialog") || document.body).append(box);
+    box.select();
+    const copied = document.execCommand("copy");
+    box.remove();
+    return copied;
+  }
+}
+async function copyConfirmation(el) {
+  const copied = await copyText(el.dataset.copy, el);
+  if (!el.isConnected) return;
+  document.querySelector(".copy-bubble")?.remove();
+  const bubble = document.createElement("span");
+  bubble.className = "copy-bubble";
+  bubble.setAttribute("role", "status");
+  // An open dialog covers the rest of the page, so the bubble goes inside it.
+  (el.closest("dialog") || document.body).append(bubble);
+  bubble.textContent = copied ? "Copied!" : "Couldn't copy";
+  const at = el.getBoundingClientRect(),
+    half = bubble.offsetWidth / 2 + 8;
+  bubble.style.left = `${Math.min(Math.max(at.left + at.width / 2, half), innerWidth - half)}px`;
+  bubble.style.top = `${at.top - bubble.offsetHeight - 6}px`;
+  setTimeout(() => bubble.remove(), 1400);
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest?.(".copy-number");
+  if (el) copyConfirmation(el);
+});
+document.addEventListener("keydown", (e) => {
+  if (!["Enter", " "].includes(e.key)) return;
+  if (!e.target.matches?.(".copy-number")) return;
+  e.preventDefault();
+  copyConfirmation(e.target);
+});
 function confirmationLine(value) {
   return value
-    ? `<div class="reservation-confirmation"><div><small>Confirmation number</small><strong>${esc(value)}</strong></div><button type="button" data-copy="${esc(value)}">Copy</button></div>`
+    ? `<div class="reservation-confirmation"><div><small>Confirmation number</small>${copyNumber(value)}</div></div>`
     : "";
 }
 function eventDetails(eventId) {
@@ -2569,20 +2612,6 @@ function eventDetails(eventId) {
         },
         "Delete agenda item",
       );
-  $("#fields")
-    .querySelectorAll("[data-copy]")
-    .forEach(
-      (b) =>
-        (b.onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(b.dataset.copy);
-            b.textContent = "Copied";
-          } catch {
-            $("#error").textContent =
-              "Clipboard unavailable; copy the number manually.";
-          }
-        }),
-    );
   $("#fields")
     .querySelectorAll("[data-event-doc]")
     .forEach(
@@ -2698,25 +2727,6 @@ function flightEndpoint(e, arrival = false) {
 }
 function flightRoute(e) {
   return `<div class="flight-route">${flightEndpoint(e)}<div class="flight-center"><b>${esc(e.flight_number || e.kind)}</b><div class="route-line"><span>✈</span></div>${e.carrier ? `<small>${esc(e.carrier)}</small>` : ""}<small class="flight-duration">${esc(durationLabel(e) || "Duration unavailable")}</small></div>${flightEndpoint(e, true)}</div>`;
-}
-function flightCard(e) {
-  return `<article class="reservation-card flight-card"><div class="reservation-card-head"><h3><button class="event-title-link" data-event="${e.id}">${esc(e.carrier || e.title)}</button></h3><span class="status">${esc(e.status)}</span></div>${flightRoute(e)}${confirmationLine(e.confirmation_number)}</article>`;
-}
-function reservationsPanel(t) {
-  const flights = t.events
-    .filter((e) =>
-      ["Flight", "Transit", "Transportation", "Car rental"].includes(e.kind),
-    )
-    .sort((a, b) =>
-      (a.start_utc || a.day + "T" + a.start).localeCompare(
-        b.start_utc || b.day + "T" + b.start,
-      ),
-    );
-  const stays = t.hotel_stays || [];
-  const unlinked = t.events.filter(
-    (e) => e.kind === "Lodging" && !e.reservation_id,
-  );
-  return `<div class="section-head"><h3>Travel segments</h3><button id="add-flight">+ Add flight</button></div>${flights.map((e) => (e.kind === "Flight" ? flightCard(e) : `<div class="reservation-card"><span class="status">${esc(e.status)}</span><h3><button class="event-title-link" data-event="${e.id}">${esc(e.title)}</button></h3><p>${esc(routeLabel(e) || "")} ${e.location ? mapLink(e.location) : ""}</p><p>${esc(legDetails(e))}</p>${confirmationLine(e.confirmation_number)}</div>`)).join("") || '<p class="muted">No travel segments.</p>'}<div class="section-head"><h3>Hotel stays</h3><button id="add-hotel">+ Add hotel stay</button></div>${stays.map((s) => `<article class="reservation-card"><div class="reservation-card-head"><h3><button class="event-title-link" data-stay="${s.id}">${esc(s.title)}</button></h3><span class="status">${esc(s.status)}</span></div><p>${esc(cityName(s.destination_id))} ${s.location ? mapLink(s.location) : ""}</p><div class="stay-dates"><div><small>Check-in</small><strong>${esc(displayDate(s.checkin_day))} · ${esc(s.checkin_time)}</strong></div><div><small>Check-out</small><strong>${esc(displayDate(s.checkout_day))} · ${esc(s.checkout_time)}</strong></div></div>${confirmationLine(s.confirmation_number)}</article>`).join("") || '<p class="muted">No linked hotel stays.</p>'}${unlinked.length ? `<h3>Existing unlinked lodging items</h3>${unlinked.map((e) => `<div class="side-row"><button class="event-title-link" data-event="${e.id}">${esc(e.title)}</button> · ${esc(displayDate(e.day))} ${esc(e.start)}</div>`).join("")}` : ""}<p class="muted">All times are local.</p>`;
 }
 function tripDays(t) {
   const out = [];
@@ -3375,8 +3385,7 @@ async function trip(id, requestedMode = null) {
     dashboardFilter = "Deleted trips";
     return dashboard("trips");
   }
-  if (["list", "calendar", "reservations"].includes(requestedMode))
-    agendaView = requestedMode;
+  if (["list", "calendar"].includes(requestedMode)) agendaView = requestedMode;
   nav("trips");
   renderTrip();
 }
@@ -3516,8 +3525,8 @@ function renderTrip() {
   );
   screen.innerHTML = `<div class="hero"><div><div class="eyebrow">TRIP WORKSPACE${t.trip_reference ? ` · ${esc(t.trip_reference)}` : ""}</div><h1>${esc(t.title)}</h1><p>${esc(t.destination)} · ${dates(t.start_date, t.end_date)}</p><p>${esc(t.description)}</p></div><div class="trip-actions"><label>Trip status<select id="trip-status">${states.map((s) => `<option ${s === t.state ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label><div class="view-actions"><button id="undo" ${stackFor(id).length ? "" : "disabled"} title="Undo last saved agenda edit in this session">Undo last</button><button class="primary" id="add">+ Agenda item</button></div><button id="trip-assistant" class="trip-assistant-wide">Trip assistant</button></div></div>
     <div class="destination-bar"><div><span class="eyebrow">DESTINATIONS</span><div class="destination-chips">${cities.map((d) => `<span class="destination-chip">${esc(d.name)}</span>`).join("") || '<span class="muted">No destinations added</span>'}</div></div><button id="add-city">+ Add city</button></div>
-    <div class="layout ${agendaView === "calendar" ? "calendar-layout" : ""}"><div class="panel"><div class="section-head agenda-header"><h2>${agendaView === "reservations" ? "Reservations" : "Daily agenda"}</h2><div class="view-actions"><button id="list-view" class="${agendaView === "list" ? "selected" : ""}">List</button><button id="calendar-view" class="${agendaView === "calendar" ? "selected" : ""}">Calendar</button><button id="reservations-view" class="${agendaView === "reservations" ? "selected" : ""}">Reservations</button><button id="print">Trip book</button></div></div>${agendaView === "reservations" ? "" : `<div class="day-tabs" aria-label="Filter by date"><button data-day="all" class="${agendaDay === "all" ? "selected" : ""}">All days</button>${days.map((d) => `<button data-day="${esc(d)}" class="${agendaDay === d ? "selected" : ""}">${esc(dayLabel(d))}<small>${projected.filter((e) => e.day === d).length} items</small></button>`).join("")}</div><p class="muted">All times shown locally</p>`}
-      ${agendaView === "reservations" ? reservationsPanel(t) : agendaView === "calendar" ? calendar(t, days, filtered) : renderAgendaList(t, visibleDays, filtered)}</div>
+    <div class="layout ${agendaView === "calendar" ? "calendar-layout" : ""}"><div class="panel"><div class="section-head agenda-header"><h2>Daily agenda</h2><div class="view-actions"><button id="list-view" class="${agendaView === "list" ? "selected" : ""}">List</button><button id="calendar-view" class="${agendaView === "calendar" ? "selected" : ""}">Calendar</button><button id="print">Trip book</button></div></div><div class="day-tabs" aria-label="Filter by date"><button data-day="all" class="${agendaDay === "all" ? "selected" : ""}">All days</button>${days.map((d) => `<button data-day="${esc(d)}" class="${agendaDay === d ? "selected" : ""}">${esc(dayLabel(d))}<small>${projected.filter((e) => e.day === d).length} items</small></button>`).join("")}</div><p class="muted">All times shown locally</p>
+      ${agendaView === "calendar" ? calendar(t, days, filtered) : renderAgendaList(t, visibleDays, filtered)}</div>
     <aside><div class="panel"><div class="section-head"><h3>Travel team</h3><button id="traveler" ${!t.can_manage_access ? "disabled" : ""}>+ Add</button></div>${
       travelTeamRows(t)
         .map(
@@ -3531,40 +3540,6 @@ function renderTrip() {
     eventModal(agendaDay === "all" ? {} : { day: agendaDay });
   $("#traveler").onclick = () => manageDemoAccess(t);
   $("#add-city").onclick = addCity;
-  if ($("#add-flight"))
-    $("#add-flight").onclick = () => eventModal({ kind: "Flight" });
-  if ($("#add-hotel"))
-    $("#add-hotel").onclick = () => {
-      if (!cities.length) {
-        $("#notice").textContent = "Add a city and time zone first.";
-        return;
-      }
-      hotelModal();
-    };
-  screen.querySelectorAll("[data-stay]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        const id = Number(b.dataset.stay),
-          e =
-            t.events.find(
-              (e) =>
-                e.reservation_id === id && e.reservation_role === "checkin",
-            ) || t.events.find((e) => e.reservation_id === id);
-        if (e) eventDetails(e.id);
-      }),
-  );
-  screen.querySelectorAll("[data-copy]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(b.dataset.copy);
-          b.textContent = "Copied";
-        } catch {
-          $("#notice").textContent =
-            "Clipboard unavailable; select the confirmation number to copy manually.";
-        }
-      }),
-  );
   $("#trip-status").onchange = async (e) => {
     const select = e.target;
     select.disabled = true;
@@ -3606,10 +3581,6 @@ function renderTrip() {
   };
   $("#calendar-view").onclick = () => {
     agendaView = "calendar";
-    renderTrip();
-  };
-  $("#reservations-view").onclick = () => {
-    agendaView = "reservations";
     renderTrip();
   };
   if (agendaView === "calendar") bindCalendar(t);
@@ -3664,7 +3635,7 @@ function renderTrip() {
   if (t.can_edit === false) {
     screen
       .querySelectorAll(
-        "#trip-status,#undo,#add,#add-city,#traveler,#add-flight,#add-hotel,#upload-doc,[data-remove-doc],[data-slot-add],[data-edge]",
+        "#trip-status,#undo,#add,#add-city,#traveler,#upload-doc,[data-remove-doc],[data-slot-add],[data-edge]",
       )
       .forEach((el) => (el.disabled = true));
     if (!t.can_delete) $("#delete-trip").disabled = true;

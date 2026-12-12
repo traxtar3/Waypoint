@@ -411,6 +411,28 @@ textarea {
   color: var(--muted);
   line-height: 1.6;
 }
+.copy-number {
+  cursor: pointer; /* iOS only sends clicks to elements with this cursor. */
+  -webkit-tap-highlight-color: transparent;
+}
+.copy-bubble {
+  position: fixed;
+  z-index: 100;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.copy-fallback {
+  position: fixed;
+  opacity: 0;
+}
 .event.cancelled strong {
   text-decoration: line-through;
 }
@@ -1063,24 +1085,6 @@ body.light .danger {
   color: var(--muted);
   font-size: 11px;
 }
-.reservation-card {
-  border: 1px solid var(--line);
-  background: var(--input);
-  border-radius: 8px;
-  padding: 14px;
-  margin: 10px 0;
-}
-.reservation-card h3 {
-  margin: 6px 0;
-}
-.reservation-card p {
-  margin: 5px 0;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.reservation-card button {
-  margin-top: 9px;
-}
 .event time small {
   font-size: 10px;
   overflow-wrap: anywhere;
@@ -1191,13 +1195,6 @@ body.light .danger {
     grid-template-columns: 1fr 1fr;
   }
 }
-.reservation-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
 .flight-route {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(90px, 1fr) minmax(0, 1fr);
@@ -1222,7 +1219,6 @@ body.light .danger {
 }
 .flight-endpoint small,
 .flight-center small,
-.stay-dates small,
 .reservation-confirmation small {
   display: block;
   color: var(--muted);
@@ -1269,18 +1265,6 @@ body.light .danger {
 }
 .reservation-confirmation strong {
   font-family: ui-monospace, monospace;
-}
-.stay-dates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.stay-dates strong {
-  display: block;
-  margin-top: 3px;
-  font-size: 14px;
 }
 @media (max-width: 600px) {
   .flight-route {
@@ -1688,16 +1672,6 @@ body.light .danger {
   gap: 8px;
   flex-wrap: wrap;
 }
-.trip-document-panel .reservation-card {
-  padding: 10px;
-  margin: 8px 0;
-}
-.trip-document-panel .reservation-card h3 {
-  font-size: 14px;
-  line-height: 1.4;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .trip-document-panel .view-actions {
   flex-wrap: wrap;
 }
@@ -1705,9 +1679,6 @@ body.light .danger {
   font-size: 12px;
   padding: 5px 8px;
   margin-top: 4px;
-}
-.trip-document-panel .reservation-card-head {
-  margin-bottom: 4px;
 }
 .trip-document-panel .document-group {
   margin-top: 10px;
@@ -2259,24 +2230,6 @@ body.light .event-status-toggle.cancelled {
   .event.event-transit {
     border-left-color: #7898d4;
   }
-  .reservation-card {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 14px 16px;
-    margin: 8px 0;
-  }
-  .reservation-card-head {
-    margin: 0 0 7px;
-    gap: 10px;
-  }
-  .reservation-card h3 {
-    font-size: 15px;
-    margin: 0;
-  }
-  .reservation-card p {
-    font-size: 12px;
-  }
   .flight-route {
     gap: 12px;
     padding: 12px 0;
@@ -2297,7 +2250,6 @@ body.light .event-status-toggle.cancelled {
   }
   .flight-endpoint small,
   .flight-center small,
-  .stay-dates small,
   .reservation-confirmation small {
     font-size: 11px;
   }
@@ -2309,7 +2261,7 @@ body.light .event-status-toggle.cancelled {
     color: var(--muted);
   }
   .reservation-confirmation {
-    margin-top: 9px;
+    margin: 9px 0 14px;
   }
   .reservation-confirmation strong {
     font:
@@ -2317,17 +2269,6 @@ body.light .event-status-toggle.cancelled {
       BlinkMacSystemFont,
       "Segoe UI",
       sans-serif;
-  }
-  .reservation-confirmation button {
-    margin: 0;
-    padding: 5px 10px;
-  }
-  .stay-dates {
-    padding: 10px 0;
-  }
-  .stay-dates strong {
-    font-size: 13px;
-    font-weight: 600;
   }
   .map-link {
     color: var(--accent);
@@ -2460,12 +2401,6 @@ body.light .event-status-toggle.cancelled {
   .flight-card {
     padding: 14px 16px 12px;
   }
-  .flight-card .reservation-card-head {
-    margin: 0 0 8px;
-  }
-  .flight-card .reservation-card-head h3 {
-    font-size: 15px;
-  }
   .flight-card .flight-route {
     grid-template-columns: minmax(0, 1fr) minmax(110px, 24%) minmax(0, 1fr);
     align-items: center;
@@ -2529,12 +2464,6 @@ body.light .event-status-toggle.cancelled {
   .flight-card .flight-duration {
     margin-top: 4px;
     color: var(--muted);
-  }
-  .flight-card .reservation-confirmation {
-    margin-top: 10px;
-  }
-  .flight-card .reservation-confirmation strong {
-    font-weight: 700;
   }
   @media (max-width: 600px) {
     .flight-card {
